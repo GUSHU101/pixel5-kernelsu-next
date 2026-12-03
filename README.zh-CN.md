@@ -13,7 +13,7 @@
 | 固件 | `UP1A.231105.001.B2` |
 | 内核 | `4.19.278-g7b0944645172-ab10812814` |
 | KernelSU Next | `v3.4.0-legacy-pixel5` · 33306 · UAPI 5 |
-| Manager | [官方 v3.4.2](https://github.com/KernelSU-Next/KernelSU-Next/releases/tag/v3.4.2) · 33355 · UAPI 5 |
+| Manager | [兼容版本目录](sources/manager.lock.json) · UAPI 5 |
 | 集成方式 | 内置、manual hooks；保留原厂 CFI/LTO/MODVERSIONS |
 | 可选 SUSFS | v1.5.5 NON-GKI / kernel-4.19 实验 profile |
 | Bootloader | 必须已解锁 |
@@ -27,7 +27,7 @@ Manager 33355 的最低内核版本是 33188；本项目内核版本为 33306，
 1. Fork 本仓库并启用 Actions。
 2. 打开 **Actions → Build Pixel 5 KernelSU Next → Run workflow**。
 3. 选择标准 profile `redfin-up1a-231105-001-b2`，或实验性 SUSFS profile `redfin-up1a-231105-001-b2-susfs`。
-4. 等待源码锁、单元测试、内核编译、配置漂移和全部导出符号 CRC 校验通过。
+4. 等待 Android SDK 验证官方 APK，再完成源码锁、单元测试、内核编译、配置漂移和全部导出符号 CRC 校验。
 5. 从成功的 run 下载 `pixel5-<profile>-<run_number>`。
 
 失败的构建会将已有的日志和报告另存为 `pixel5-diagnostics-…`。下载构建产物后，可运行 `python tools/artifact.py --artifact-dir <目录> --profile <配置名>` 检查完整性。
@@ -45,7 +45,7 @@ Manager 33355 的最低内核版本是 33188；本项目内核版本为 33306，
 - 检查原厂 `vendor_boot` 中所有模块的 vermagic 和导入 CRC；
 - 保留原厂 ramdisk，替换内核；
 - 重新生成并验证 AVB footer；
-- 同时提供原厂 boot 备份、打包报告和完整校验和。
+- 同时提供原厂 boot 备份、打包报告、官方 Manager 下载链接和完整校验和。
 
 SUSFS profile 的打包产物还会包含匹配的 `pixel5-susfs-module-v1.5.5.zip`。SUS_SU 和自动 overlayfs 伪装保持关闭；SUSFS 不能保证第三方应用接受 root 或已解锁设备。
 
@@ -61,16 +61,17 @@ python tools/pack_boot.py --stock-dir stock --artifact-dir artifacts --output-di
 
 `python tools/factory.py --url` 会显示锁定的 Google 工厂包下载地址。提取器直接读取内层 ZIP，并在两个镜像的 SHA-256 均匹配后生成 `stock` 目录。
 
-## Manager 33355
+## Manager 验证和版本选择
 
-从 KernelSU Next 官方 v3.4.2 Release 下载 `KernelSU_Next_v3.4.2_33355-release.apk`，安装前执行：
+打包时可填 `manager_version` 选择兼容目录中的版本，留空使用默认版本。运行会将实际 APK 的验证结果和官方下载地址写入 `manager-verification.json`。本地安装 Android SDK Build Tools 35.0.0 后，也可自行验证已下载的 APK：
 
 ```bash
 python3 tools/verify_manager.py \
-  --apk KernelSU_Next_v3.4.2_33355-release.apk
+  --apk KernelSU_Next_v3.4.2_33355-release.apk \
+  --build-tools <SDK目录>/build-tools/35.0.0
 ```
 
-验证器会同时检查文件名、大小、APK SHA-256、v2 签名证书、arm64 `ksud` 和当前内核的版本/UAPI 合约。升级后应确认 Manager 显示 `Working`、内核 `33306-5`、`Manual hooks`，并重新测试授权、`su -c id`、模块和重启。
+带 `--build-tools` 时会用 Google 的 `apksigner` 和 `aapt2` 验证数字签名、包名及实际版本。报告中的 `runtime_compatible: null` 表示尚无本轮真机结果。[真机回归与回退记录](docs/manager-33355.md)
 
 ## 本地快速检查
 

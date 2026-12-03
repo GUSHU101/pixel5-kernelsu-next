@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from common import ROOT, artifact_file_names, compare_abi, digest, profile
 from package_susfs import package
+from test_baseline import write_checksums
 
 
 def artifact(directory, p, corrupt_lock=False):
@@ -35,6 +36,7 @@ def artifact(directory, p, corrupt_lock=False):
             "abi_compatible": True, "hardware_tested": False,
             "files": {name: digest(directory / name) for name in artifact_file_names(p, 1)}}
     (directory / "build-info.json").write_text(json.dumps(info))
+    write_checksums(directory)
 
 
 class ModulePackageTests(unittest.TestCase):

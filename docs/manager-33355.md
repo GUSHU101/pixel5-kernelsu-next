@@ -27,14 +27,21 @@ The kernel commit remains pinned because it has already passed the Pixel 5 compi
 | arm64 `libksud.so` SHA-256 | `7794fb0546955e10b3b61a2771b325d52e47ac1d4702970c9a46e3b1667db042` |
 | Signing certificate | 998-byte DER certificate; SHA-256 shown above |
 
-The machine-readable record is `sources/manager.lock.json`. `tools/verify_manager.py` verifies the whole APK digest first, then independently parses the APK v2 signing block and checks the embedded arm64 daemon.
+The machine-readable catalog is `sources/manager.lock.json`. CI and kernel builds verify every listed release using Android SDK Build Tools. `tools/verify_manager.py` checks the APK hash, signer certificate and arm64 daemon, then calls `apksigner verify` and `aapt2 dump badging` when SDK tools are provided.
 
 ```bash
 python3 tools/verify_manager.py \
-  --apk KernelSU_Next_v3.4.2_33355-release.apk
+  --apk KernelSU_Next_v3.4.2_33355-release.apk \
+  --build-tools "$ANDROID_HOME/build-tools/35.0.0"
 ```
 
-Expected result includes `"compatible": true`, kernel 33306, Manager 33355 and UAPI 5.
+Expected result includes `"apk_signature_verified": true` and `"apk_manifest_verified": true`. `"runtime_compatible": null` records that the verification did not run the APK on a Pixel 5.
+
+## Selecting and retaining a rollback candidate
+
+The catalog also includes [official v3.4.1 / 33333](https://github.com/KernelSU-Next/KernelSU-Next/releases/tag/v3.4.1). Its APK signature, Manifest and UAPI contract pass the same checks. Select 33333 explicitly using `manager_version` in Actions or `--version-code 33333` in the verifier. This selects the APK to verify and pair with boot. Android may reject an in-place downgrade on a device with a newer version installed.
+
+Download the boot package, its checksum manifest and `manager-verification.json` together before Actions retention expires. The report includes the official Manager URL and APK checksum. Keep the verified original boot image for the same firmware for recovery. An existing valid kernel artifact can be repacked with a different listed Manager.
 
 ## On-device regression still required
 

@@ -1,29 +1,30 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "repository": "KernelSU-Next/KernelSU-Next",
-  "release_url": "https://github.com/KernelSU-Next/KernelSU-Next/releases/tag/v3.4.2",
-  "tag": "v3.4.2",
-  "commit": "4c706b5938665866ebe16944a481a7b91e3396af",
-  "asset_name": "KernelSU_Next_v3.4.2_33355-release.apk",
-  "asset_url": "https://github.com/KernelSU-Next/KernelSU-Next/releases/download/v3.4.2/KernelSU_Next_v3.4.2_33355-release.apk",
-  "asset_size": 16682167,
-  "apk_sha256": "774a5511f7034a4930e881114e202319cbdc34c5aaaa5c7c6b6d2902364e4c58",
-  "embedded_ksud_arm64_sha256": "7794fb0546955e10b3b61a2771b325d52e47ac1d4702970c9a46e3b1667db042",
   "package": "com.rifsxd.ksunext",
-  "version_name": "v3.4.2",
-  "version_code": 33355,
-  "uapi_version": 5,
-  "minimum_kernel_version": 33188,
-  "certificates": [
+  "default_version_code": 33355,
+  "releases": [
     {
-      "size": 998,
-      "sha256": "79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7"
+      "version_name": "v3.4.2",
+      "version_code": 33355,
+      "commit": "4c706b5938665866ebe16944a481a7b91e3396af",
+      "asset_size": 16682167,
+      "apk_sha256": "774a5511f7034a4930e881114e202319cbdc34c5aaaa5c7c6b6d2902364e4c58",
+      "embedded_ksud_arm64_sha256": "7794fb0546955e10b3b61a2771b325d52e47ac1d4702970c9a46e3b1667db042",
+      "uapi_version": 5,
+      "minimum_kernel_version": 33188,
+      "certificate_sha256": "79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7"
+    },
+    {
+      "version_name": "v3.4.1",
+      "version_code": 33333,
+      "commit": "8f902aeb16033024143ae36cf711df902cf02fae",
+      "asset_size": 15132143,
+      "apk_sha256": "eff4b9df6dc438a3fee3b298e4fb87843e7c95f16b6daabdd3161d51968ba2ff",
+      "embedded_ksud_arm64_sha256": "448155d297e0402ca577379131fc081387a4454392212c3b1567a9de0d58c974",
+      "uapi_version": 5,
+      "minimum_kernel_version": 33188,
+      "certificate_sha256": "79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7"
     }
-  ],
-  "certificate_matches_kernel": true,
-  "kernel_compatibility": {
-    "revision": "8869bd768d6650198810f2395c2762fabefc8557",
-    "version": 33306,
-    "uapi_version": 5
-  }
+  ]
 }

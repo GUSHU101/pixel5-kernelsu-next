@@ -20,6 +20,10 @@ on:
         description: Pack and verify a boot image on GitHub after the kernel build
         type: boolean
         default: false
+      manager_version:
+        description: Optional Manager version code for boot packing (blank uses the catalog default)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -30,7 +34,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  manager-compatibility:
+    uses: ./.github/workflows/manager.yml
+
   build:
+    needs: manager-compatibility
     runs-on: ubuntu-22.04
     timeout-minutes: 240
     outputs:
@@ -148,3 +156,4 @@ jobs:
     with:
       profile: ${{ inputs.profile }}
       artifact_id: ${{ needs.build.outputs.artifact_id }}
+      manager_version: ${{ inputs.manager_version }}

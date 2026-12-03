@@ -9,7 +9,7 @@ import struct
 import subprocess
 from pathlib import Path
 
-from artifact import check_artifact
+from artifact import verify_release
 from common import (PROFILE_ID, boot_parts, cpio_entries, digest, module_versions,
                     profile, replace_kernel, symvers)
 from avb_boot import regenerate_footer
@@ -47,7 +47,7 @@ def check_vendor_modules(vendor: bytes, symbols: dict[str, str], p: dict) -> int
 
 
 def pack(stock_dir: Path, artifact: Path, output: Path, p: dict) -> dict:
-    info = check_artifact(artifact, p)
+    info = verify_release(artifact, p)
     boot_path, vendor_path = stock_dir / "stock-boot.img", stock_dir / "stock-vendor_boot.img"
     for path, key in ((boot_path, "stock_boot_sha256"), (vendor_path, "stock_vendor_boot_sha256")):
         if digest(path) != p[key]:

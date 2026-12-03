@@ -32,6 +32,12 @@ class SourceTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Tracked source files differ"):
                     verify_sources(root, {})
                 tracked.write_bytes(b"original\n")
+                extra = project / "extra.config"
+                (project / ".git" / "info" / "exclude").write_text("extra.config\n", encoding="ascii")
+                extra.write_bytes(b"untracked but ignored\n")
+                with self.assertRaisesRegex(ValueError, "Unexpected file in source checkout"):
+                    verify_sources(root, {})
+                extra.unlink()
                 lock["projects"][0]["linkfiles"] = [{"src": tracked.name, "dest": "build.config"}]
                 (root / "build.config").write_bytes(tracked.read_bytes())
                 with self.assertRaisesRegex(ValueError, "Manifest link does not match"):

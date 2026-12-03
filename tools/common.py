@@ -12,6 +12,11 @@ PROFILE_ID = "redfin-up1a-231105-001-b2"
 ARTIFACT_SCHEMA_VERSION = 2
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}")
+KERNEL_UAPI = 5
+KERNEL_MANAGER_CERTIFICATE = {
+    "size": 998,
+    "sha256": "79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7",
+}
 BUILD_IDENTITY = {
     "source_date_epoch": 1694065383,
     "timestamp": "Thu Sep 07 05:43:03 UTC 2023",
@@ -110,53 +115,63 @@ def source_lock(p: dict) -> dict:
     return lock
 
 
-def manager_lock(p: dict) -> dict:
-    """Validate the official Manager release and its kernel compatibility."""
-    path = ROOT / "sources" / "manager.lock.json"
-    lock = json.loads(path.read_text(encoding="utf-8"))
-    expected_fields = {
-        "schema_version", "repository", "release_url", "tag", "commit", "asset_name",
-        "asset_url", "asset_size", "apk_sha256", "embedded_ksud_arm64_sha256", "package",
-        "version_name", "version_code", "uapi_version", "minimum_kernel_version",
-        "certificates", "certificate_matches_kernel", "kernel_compatibility",
-    }
-    if not isinstance(lock, dict) or set(lock) != expected_fields or lock["schema_version"] != 2:
-        raise ValueError("Manager lock fields are incomplete or unexpected")
-    if (lock["repository"] != "KernelSU-Next/KernelSU-Next"
-            or lock["package"] != "com.rifsxd.ksunext"
-            or lock["tag"] != lock["version_name"]
-            or lock["version_name"] != p["next_manager_release"]):
-        raise ValueError("Manager release identity does not match the profile")
-    if not COMMIT_RE.fullmatch(lock["commit"]):
-        raise ValueError("Manager release commit is not immutable")
-    for key in ("apk_sha256", "embedded_ksud_arm64_sha256"):
-        if not isinstance(lock[key], str) or not SHA256_RE.fullmatch(lock[key]):
-            raise ValueError(f"Manager {key} is not a SHA-256 digest")
-    expected_asset = f"KernelSU_Next_{lock['version_name']}_{lock['version_code']}-release.apk"
-    expected_release = f"https://github.com/{lock['repository']}/releases/tag/{lock['tag']}"
-    expected_asset_url = (f"https://github.com/{lock['repository']}/releases/download/"
-                          f"{lock['tag']}/{expected_asset}")
-    if (lock["asset_name"] != expected_asset or lock["release_url"] != expected_release
-            or lock["asset_url"] != expected_asset_url):
-        raise ValueError("Manager release URLs or asset name are inconsistent")
-    for key in ("asset_size", "version_code", "uapi_version", "minimum_kernel_version"):
-        if not isinstance(lock[key], int) or isinstance(lock[key], bool) or lock[key] <= 0:
-            raise ValueError(f"Manager {key} must be a positive integer")
-    expected_certificate = {
-        "size": 998,
-        "sha256": "79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7",
-    }
-    if lock["certificates"] != [expected_certificate] or lock["certificate_matches_kernel"] is not True:
-        raise ValueError("Manager signing certificate does not match the pinned kernel")
-    compatibility = lock["kernel_compatibility"]
-    if (not isinstance(compatibility, dict)
-            or set(compatibility) != {"revision", "version", "uapi_version"}
-            or compatibility["revision"] != p["next_revision"]
-            or compatibility["version"] != p["next_version"]
-            or compatibility["uapi_version"] != lock["uapi_version"]
-            or p["next_version"] < lock["minimum_kernel_version"]):
+def check_manager_contract_data(p: dict, metadata: dict) -> None:
+    if (not isinstance(metadata, dict)
+            or metadata.get("uapi_version") != KERNEL_UAPI
+            or type(metadata.get("minimum_kernel_version")) is not int
+            or not 0 < metadata["minimum_kernel_version"] <= p["next_version"]):
         raise ValueError("Manager requires a different KernelSU Next kernel or UAPI")
-    return lock
+    if metadata.get("certificate_sha256") != KERNEL_MANAGER_CERTIFICATE["sha256"]:
+        raise ValueError("Manager signing certificate does not match the pinned kernel")
+
+
+def manager_catalog(p: dict) -> tuple[int, dict[int, dict]]:
+    """Read allowed Manager releases independently of the kernel build profile."""
+    path = ROOT / "sources" / "manager.lock.json"
+    catalog = json.loads(path.read_text(encoding="utf-8"))
+    if (not isinstance(catalog, dict) or set(catalog) != {
+            "schema_version", "repository", "package", "default_version_code", "releases"}
+            or catalog["schema_version"] != 3
+            or catalog["repository"] != "KernelSU-Next/KernelSU-Next"
+            or catalog["package"] != "com.rifsxd.ksunext"
+            or not isinstance(catalog["releases"], list)):
+        raise ValueError("Manager catalog fields are incomplete or unexpected")
+    releases = {}
+    fields = {"version_name", "version_code", "commit", "asset_size", "apk_sha256",
+              "embedded_ksud_arm64_sha256", "uapi_version", "minimum_kernel_version",
+              "certificate_sha256"}
+    for entry in catalog["releases"]:
+        if not isinstance(entry, dict) or set(entry) != fields:
+            raise ValueError("Manager release fields are incomplete or unexpected")
+        for key in ("version_code", "asset_size", "uapi_version", "minimum_kernel_version"):
+            if type(entry[key]) is not int or entry[key] <= 0:
+                raise ValueError(f"Manager {key} must be a positive integer")
+        for key in ("apk_sha256", "embedded_ksud_arm64_sha256", "certificate_sha256", "commit"):
+            pattern = COMMIT_RE if key == "commit" else SHA256_RE
+            if not isinstance(entry[key], str) or not pattern.fullmatch(entry[key]):
+                raise ValueError(f"Invalid Manager {key}")
+        tag, code = entry["version_name"], entry["version_code"]
+        if not isinstance(tag, str) or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag) or code in releases:
+            raise ValueError("Invalid or duplicate Manager version")
+        check_manager_contract_data(p, entry)
+        asset = f"KernelSU_Next_{tag}_{code}-release.apk"
+        base_url = f"https://github.com/{catalog['repository']}/releases"
+        releases[code] = {**entry, "package": catalog["package"], "asset_name": asset,
+                          "asset_url": f"{base_url}/download/{tag}/{asset}",
+                          "release_url": f"{base_url}/tag/{tag}",
+                          "certificates": [dict(KERNEL_MANAGER_CERTIFICATE)]}
+    default = catalog["default_version_code"]
+    if type(default) is not int or default not in releases:
+        raise ValueError("Manager default version is missing from the catalog")
+    return default, releases
+
+
+def manager_lock(p: dict, version_code: int | None = None) -> dict:
+    default, releases = manager_catalog(p)
+    code = default if version_code is None else version_code
+    if code not in releases:
+        raise ValueError(f"Manager {code} is not listed in the compatibility catalog")
+    return releases[code]
 
 
 def manager_metadata(p: dict) -> dict:
@@ -183,7 +198,7 @@ def profile(name: str = PROFILE_ID) -> dict:
     p = json.loads((ROOT / "profiles" / f"{name}.json").read_text(encoding="utf-8"))
     required = {"id", "device", "model", "firmware", "fingerprint", "kernel_release",
                 "scmversion", "kernel_revision", "next_revision", "next_version",
-                "next_version_tag", "next_manager_release", "config", "source_lock",
+                "next_version_tag", "config", "source_lock",
                 "stock_boot_sha256", "stock_vendor_boot_sha256", "boot_partition_size",
                 "hardware_validation"}
     if not isinstance(p, dict) or not required.issubset(p) or set(p) - required - {"susfs"}:
@@ -197,7 +212,7 @@ def profile(name: str = PROFILE_ID) -> dict:
         if not isinstance(p[key], str) or not SHA256_RE.fullmatch(p[key]):
             raise ValueError(f"{key} must be a SHA-256 digest")
     for key in ("model", "firmware", "fingerprint", "kernel_release", "scmversion",
-                "next_version_tag", "next_manager_release", "hardware_validation"):
+                "next_version_tag", "hardware_validation"):
         if not isinstance(p[key], str) or not p[key] or "\0" in p[key]:
             raise ValueError(f"{key} must be a non-empty string")
     if not isinstance(p["next_version"], int) or isinstance(p["next_version"], bool) or p["next_version"] <= 0:
@@ -209,7 +224,6 @@ def profile(name: str = PROFILE_ID) -> dict:
     repository_file(p["config"], "config", "configs", ".config")
     repository_file(p["source_lock"], "source_lock", "sources", ".lock.json")
     source_lock(p)
-    manager_lock(p)
     if "susfs" in p:
         if (not isinstance(p["susfs"], dict)
                 or set(p["susfs"]) != {"source_lock", "revision", "config"}

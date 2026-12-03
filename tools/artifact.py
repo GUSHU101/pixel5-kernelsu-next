@@ -7,8 +7,8 @@ import re
 from pathlib import Path
 
 from common import (ARTIFACT_SCHEMA_VERSION, BUILD_IDENTITY, COMMIT_RE, PROFILE_ID,
-                    ROOT, SHA256_RE, artifact_file_names, compare_abi, config_values,
-                    digest, kernel_profile_identity, manager_metadata, profile,
+                    ROOT, SHA256_RE, artifact_file_names, check_manager_contract_data,
+                    compare_abi, config_values, digest, kernel_profile_identity, profile,
                     source_lock, symvers)
 
 CHECKSUMS_NAME = "SHA256SUMS.txt"
@@ -106,8 +106,9 @@ def check_artifact(directory: Path, settings: dict) -> dict:
                 != json.loads(expected.read_text(encoding="utf-8"))):
             raise ValueError("Artifact SUSFS source lock differs from the profile")
     if schema >= 2:
-        if info.get("manager_compatibility") != manager_metadata(settings):
-            raise ValueError("Artifact Manager compatibility metadata is stale")
+        # Schema 2 recordings can outlive the recommended Manager release.
+        # Validate the original signer and UAPI contract regardless of its version.
+        check_manager_contract_data(settings, info.get("manager_compatibility"))
         if info.get("reproducible_build") != BUILD_IDENTITY:
             raise ValueError("Artifact reproducible-build metadata is invalid")
     return info
@@ -133,9 +134,10 @@ def verify_checksum_manifest(directory: Path, required: set[str]) -> None:
             raise ValueError(f"Artifact checksum mismatch: {name}")
 
 
-def verify_release(directory: Path, settings: dict, expected_builder: str | None = None) -> dict:
+def verify_release(directory: Path, settings: dict, expected_builder: str | None = None,
+                   *, require_module: bool = True) -> dict:
     required = {"build-info.json", "source-lock.json"}
-    if "susfs" in settings:
+    if "susfs" in settings and require_module:
         required.add("pixel5-susfs-module-v1.5.5.zip")
     verify_checksum_manifest(directory, required)
     info = check_artifact(directory, settings)

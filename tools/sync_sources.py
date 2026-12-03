@@ -6,7 +6,7 @@ import json
 import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from common import PROFILE_ID, profile, relative_posix, source_lock
 
@@ -36,9 +36,31 @@ def link_paths(project: dict, link: dict, root: Path) -> tuple[Path, Path]:
 
 
 def verify_sources(root: Path, settings: dict) -> None:
-    """Check source revisions, tracked edits and manifest links before building."""
+    """Check revisions, tracked edits, extra files and manifest links before building."""
     root = root.resolve()
-    for project in source_lock(settings)["projects"]:
+    lock = source_lock(settings)
+    projects = lock["projects"]
+    project_dirs = {project_path(project, root) for project in projects}
+    links = {link_paths(project, link, root)[1] for project in projects
+             for link in project["linkfiles"]}
+    manifest = root / "source-lock.json"
+    if manifest.exists() or manifest.is_symlink():
+        if manifest.is_symlink() or json.loads(manifest.read_text(encoding="utf-8")) != lock:
+            raise ValueError("Source workspace lock differs from the profile")
+    allowed_files = links | {manifest}
+    allowed_paths = project_dirs | allowed_files
+    parents = {parent for path in allowed_paths for parent in path.parents
+               if parent.is_relative_to(root)}
+    for directory, subdirs, files in os.walk(root):
+        parent = Path(directory)
+        for name in subdirs + files:
+            path = parent / name
+            if path not in allowed_paths and path not in parents:
+                raise ValueError(f"Unexpected source workspace entry: {path.relative_to(root)}")
+            if path in parents and path.is_symlink() and path not in links:
+                raise ValueError(f"Unexpected symlink in source workspace: {path.relative_to(root)}")
+        subdirs[:] = [name for name in subdirs if parent / name not in project_dirs]
+    for project in projects:
         path = project_path(project, root)
         git = ["git", "-C", str(path)]
         top, revision = subprocess.check_output(
@@ -51,6 +73,15 @@ def verify_sources(root: Path, settings: dict) -> None:
         if diff.returncode == 1:
             raise ValueError(f"Tracked source files differ from the lock: {project['path']}")
         diff.check_returncode()
+        nested = [child.relative_to(path).as_posix() for child in project_dirs
+                  if child != path and child.is_relative_to(path)]
+        link_files = {link.relative_to(path).as_posix() for link in links if link.is_relative_to(path)}
+        other = subprocess.check_output(git + ["ls-files", "--others", "-z"], encoding="utf-8")
+        for entry in filter(None, other.split("\0")):
+            relative = PurePosixPath(entry).as_posix()
+            if (relative not in link_files
+                    and not any(relative == child or relative.startswith(child + "/") for child in nested)):
+                raise ValueError(f"Unexpected file in source checkout {project['path']}: {entry}")
         for link in project["linkfiles"]:
             source, dest = link_paths(project, link, root)
             if not dest.is_symlink() or dest.resolve() != source:

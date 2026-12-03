@@ -51,23 +51,7 @@ jobs:
           python -m unittest discover -s tests -v
 
   manager-compatibility:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version: '3.11'
-      - name: Download and verify official Manager 33355
-        run: |
-          curl --fail --location --proto '=https' --retry 3 \
-            'https://github.com/KernelSU-Next/KernelSU-Next/releases/download/v3.4.2/KernelSU_Next_v3.4.2_33355-release.apk' \
-            --output KernelSU_Next_v3.4.2_33355-release.apk
-          python tools/verify_manager.py \
-            --apk KernelSU_Next_v3.4.2_33355-release.apk
+    uses: ./.github/workflows/manager.yml
 
   device-probe:
     if: github.event_name == 'workflow_dispatch'

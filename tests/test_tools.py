@@ -12,7 +12,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from common import (ROOT, boot_parts, compare_abi, config_values, cpio_entries,
                     digest, module_versions, profile, replace_kernel, symvers)
-from pack_boot import check_artifact, pack
+from artifact import check_artifact
+from pack_boot import pack
 from avb_boot import TEST_KEY, read_metadata, regenerate_footer, run_avb, verify_vendor
 from susfs import sources as susfs_sources
 
@@ -200,7 +201,7 @@ class AvbTests(unittest.TestCase):
 
     def test_pack_checksums_include_the_image_and_its_provenance_report(self):
         from artifact import verify_checksum_manifest
-        from test_baseline import cached_artifact
+        from test_baseline import cached_artifact, write_checksums
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -220,6 +221,7 @@ class AvbTests(unittest.TestCase):
             info = json.loads(info_path.read_text(encoding="utf-8"))
             info["profile"] = p
             info_path.write_text(json.dumps(info), encoding="utf-8")
+            write_checksums(artifact)
             output = root / "packed"
             with patch("pack_boot.check_vendor_modules", return_value=1):
                 report = pack(stock, artifact, output, p)
@@ -297,12 +299,12 @@ class ProfileTests(unittest.TestCase):
                 check_artifact(root, p)
 
     def test_manager_33355_matches_pinned_kernel_contract(self):
+        from common import manager_lock
+
         p = profile()
-        lock = json.loads((ROOT / "sources/manager.lock.json").read_text())
-        self.assertEqual(lock["version_code"], 33355)
+        lock = manager_lock(p, 33355)
         self.assertEqual(lock["uapi_version"], 5)
         self.assertLessEqual(lock["minimum_kernel_version"], p["next_version"])
-        self.assertEqual(lock["kernel_compatibility"]["revision"], p["next_revision"])
         self.assertEqual(lock["certificates"][0]["sha256"],
                          "79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7")
 
@@ -318,7 +320,7 @@ class ProfileTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / "stock-boot.img").write_bytes(boot_image())
-            with patch("pack_boot.check_artifact", return_value={}):
+            with patch("pack_boot.verify_release", return_value={}):
                 with self.assertRaisesRegex(ValueError, "Wrong factory"):
                     pack(root, root, root / "output", profile())
             self.assertFalse((root / "output").exists())

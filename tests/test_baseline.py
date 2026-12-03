@@ -45,8 +45,13 @@ def cached_artifact(root, extra_config="", *, extra_kernel_config="", schema=2, 
         del info["manager_compatibility"]
         del info["builder_dirty"]
     (root / "build-info.json").write_text(json.dumps(info))
+    write_checksums(root)
+
+
+def write_checksums(root):
     (root / CHECKSUMS_NAME).write_text(
-        "".join(f"{digest(path)}  {path.name}\n" for path in sorted(root.iterdir())),
+        "".join(f"{digest(path)}  {path.name}\n" for path in sorted(root.iterdir())
+                if path.name != CHECKSUMS_NAME),
         encoding="ascii")
 
 
@@ -106,6 +111,23 @@ class BaselineTests(unittest.TestCase):
             self.assertTrue(verify_release(root, profile())["builder_dirty"])
             with self.assertRaisesRegex(ValueError, "uncommitted changes"):
                 verify_release(root, profile(), "a" * 40)
+
+    def test_manager_version_changes_do_not_invalidate_a_schema_two_kernel(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cached_artifact(root)
+            metadata = root / "build-info.json"
+            info = json.loads(metadata.read_text(encoding="utf-8"))
+            info["profile"]["next_manager_release"] = "v3.4.1"
+            info["manager_compatibility"].update(version_code=33333, version_name="v3.4.1")
+            metadata.write_text(json.dumps(info), encoding="utf-8")
+            write_checksums(root)
+            verify_release(root, profile())
+            info["manager_compatibility"]["uapi_version"] = 4
+            metadata.write_text(json.dumps(info), encoding="utf-8")
+            write_checksums(root)
+            with self.assertRaisesRegex(ValueError, "UAPI"):
+                verify_release(root, profile())
 
 
 if __name__ == "__main__":

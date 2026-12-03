@@ -16,6 +16,10 @@ on:
         options:
           - redfin-up1a-231105-001-b2
           - redfin-up1a-231105-001-b2-susfs
+      manager_version:
+        description: Optional Manager version code (blank uses the catalog default)
+        type: string
+        default: ''
   workflow_call:
     inputs:
       profile:
@@ -26,6 +30,10 @@ on:
         description: Verified kernel artifact ID from an upstream job in the current run
         type: string
         required: true
+      manager_version:
+        description: Optional Manager version code for this boot package
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -39,6 +47,7 @@ jobs:
     env:
       BUILD_RUN_ID: ${{ inputs.build_run_id }}
       PROFILE: ${{ inputs.profile }}
+      MANAGER_VERSION: ${{ inputs.manager_version }}
 
     steps:
       - name: Checkout
@@ -100,6 +109,20 @@ jobs:
           python3 tools/artifact.py --profile "$PROFILE" --artifact-dir kernel-artifact \
             --expected-builder "$BUILDER_SHA"
 
+      - name: Verify the Manager APK for this boot package
+        run: |
+          sdk_tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -f "$sdk_tools/lib/apksigner.jar" || ! -x "$sdk_tools/aapt2" ]]; then
+            sdkmanager 'build-tools;35.0.0'
+          fi
+          args=()
+          if [[ -n "$MANAGER_VERSION" ]]; then
+            [[ "$MANAGER_VERSION" =~ ^[0-9]+$ ]]
+            args=(--version-code "$MANAGER_VERSION")
+          fi
+          python tools/verify_manager.py --profile "$PROFILE" --download \
+            --build-tools "$sdk_tools" --report manager-verification.json "${args[@]}"
+
       - name: Download official factory image
         run: |
           FACTORY_URL=$(python3 tools/factory.py --profile "$PROFILE" --url)
@@ -126,6 +149,7 @@ jobs:
           cp stock/stock-boot.img packed/
           cp kernel-artifact/build-info.json packed/
           cp kernel-artifact/abi-report.json packed/
+          cp manager-verification.json packed/
           if [[ "$PROFILE" == *-susfs ]]; then
             cp kernel-artifact/pixel5-susfs-module-v1.5.5.zip packed/
           fi
@@ -134,7 +158,7 @@ jobs:
             'Device: Pixel 5 redfin' \
             'Firmware: UP1A.231105.001.B2' \
             "Profile: $PROFILE" \
-            'Compatible Manager: official KernelSU Next v3.4.2 (33355), UAPI 5.' \
+            'See manager-verification.json for the official Manager download and checksums.' \
             'Unlocked bootloader required.' \
             'Back up data and test temporary boot first.' \
             'Do not relock with a modified boot image.' \
@@ -169,12 +193,15 @@ jobs:
           from pathlib import Path
 
           report = json.loads(Path("packed/packing-report.json").read_text(encoding="utf-8"))
+          manager = json.loads(Path("packed/manager-verification.json").read_text(encoding="utf-8"))
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write("## Pixel 5 boot image\n\n")
               summary.write(f"- Profile: {report['profile']}\n")
               summary.write(f"- Builder revision: {report['builder_revision']}\n")
               summary.write(f"- Stock modules verified: {report['stock_module_count_checked']}\n")
               summary.write(f"- AVB signature verified: {report['avb_signature_verified']}\n")
+              summary.write(f"- [Official Manager {manager['version_code']}]({manager['official_apk_url']}) "
+                            f"passed APK signature and Manifest verification.\n")
               summary.write(f"- Boot SHA-256: {report['sha256']}\n")
               summary.write(f"- [Download the packed artifact]({os.environ['ARTIFACT_URL']})\n")
           PY

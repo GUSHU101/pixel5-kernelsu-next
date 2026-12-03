@@ -6,7 +6,7 @@ import json
 import zipfile
 from pathlib import Path
 
-from artifact import check_artifact
+from artifact import verify_release
 from common import canonical_text, digest, profile
 from susfs import sources
 
@@ -14,7 +14,7 @@ from susfs import sources
 def package(artifact: Path, output: Path, p: dict):
     if "susfs" not in p:
         raise ValueError("A SUSFS kernel profile is required")
-    info = check_artifact(artifact, p)
+    info = verify_release(artifact, p, require_module=False)
     directory, lock = sources(p)
     module_prop = f'''id=pixel5_susfs
 name=Pixel 5 SUSFS (KernelSU Next)

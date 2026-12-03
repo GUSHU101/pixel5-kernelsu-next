@@ -5,7 +5,7 @@ import argparse
 import json
 
 from avb_boot import verify_vendor
-from common import ROOT, config_values, manager_metadata, profile, source_lock
+from common import ROOT, config_values, manager_catalog, profile, source_lock
 
 
 def verify() -> dict:
@@ -26,6 +26,7 @@ def verify() -> dict:
         }
         if any(stock.get(key) != value for key, value in required_stock.items()):
             raise ValueError(f"{settings['id']} lost a required stock kernel setting")
+        default, releases = manager_catalog(settings)
         results.append({
             "id": settings["id"],
             "kernel_revision": settings["kernel_revision"],
@@ -33,13 +34,20 @@ def verify() -> dict:
             "kernelsu_version": settings["next_version"],
             "google_projects": len(sources["projects"]),
             "susfs": "susfs" in settings,
-            "manager": manager_metadata(settings),
+            "default_manager_version_code": default,
+            "manager_versions": sorted(releases),
         })
 
     verify_vendor()
     return {
         "schema_version": 1,
-        "compatible": True,
+        "metadata_verified": True,
+        "apk_integrity_verified": None,
+        "apk_signature_verified": None,
+        "apk_manifest_verified": None,
+        "uapi_static_compatible": True,
+        "runtime_compatible": None,
+        "hardware_tested": False,
         "profile_count": len(results),
         "profiles": results,
         "vendored_avb_dependencies": "verified",
@@ -57,7 +65,4 @@ if __name__ == "__main__":
     if args.json:
         print(json.dumps(report, indent=2))
     else:
-        manager = report["profiles"][0]["manager"]
-        print(f"Verified {report['profile_count']} profiles; Manager "
-              f"{manager['version_name']} ({manager['version_code']}), UAPI "
-              f"{manager['uapi_version']} is compatible.")
+        print(f"Verified metadata for {report['profile_count']} profiles and their Manager catalog.")

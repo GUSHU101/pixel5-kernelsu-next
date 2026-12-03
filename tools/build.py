@@ -10,9 +10,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from artifact import check_artifact, check_kernel_config, stock_config
-from common import (ARTIFACT_SCHEMA_VERSION, BUILD_IDENTITY, ROOT, PROFILE_ID,
-                    artifact_file_names, compare_abi, digest, manager_lock,
+from artifact import check_kernel_config, stock_config, verify_release
+from common import (ARTIFACT_SCHEMA_VERSION, BUILD_IDENTITY, KERNEL_MANAGER_CERTIFICATE,
+                    KERNEL_UAPI, ROOT, PROFILE_ID, artifact_file_names, compare_abi, digest,
                     manager_metadata, profile, symvers)
 from sync_sources import verify_sources
 
@@ -31,16 +31,15 @@ def run(args, cwd=None, env=None, log=None):
             raise subprocess.CalledProcessError(proc.returncode, args)
 
 
-def check_manager_contract(kbuild: str, uapi_header: str, settings: dict) -> None:
-    lock = manager_lock(settings)
-    certificate = lock["certificates"][0]
+def check_manager_contract(kbuild: str, uapi_header: str) -> None:
+    certificate = KERNEL_MANAGER_CERTIFICATE
     sizes = re.findall(r"(?m)^KSU_NEXT_MANAGER_SIZE\s*:=\s*(0x[0-9a-fA-F]+)[ \t]*$", kbuild)
     hashes = re.findall(r"(?m)^KSU_NEXT_MANAGER_HASH\s*:=\s*([0-9a-f]{64})[ \t]*$", kbuild)
     versions = re.findall(r"(?m)^#define[ \t]+KERNEL_SU_UAPI_VERSION[ \t]+([0-9]+)[ \t]*$",
                           uapi_header)
     if len(sizes) != 1 or int(sizes[0], 16) != certificate["size"] or hashes != [certificate["sha256"]]:
         raise ValueError("KernelSU Next Kbuild certificate differs from the Manager lock")
-    if versions != [str(lock["uapi_version"])]:
+    if versions != [str(KERNEL_UAPI)]:
         raise ValueError("KernelSU Next source UAPI differs from the Manager lock")
 
 
@@ -60,7 +59,7 @@ def integrate(kernel: Path, p: dict):
     # Pin version metadata rather than allowing upstream Kbuild to fetch history.
     kbuild = next_root / "kernel/Kbuild"
     text = kbuild.read_text(encoding="utf-8")
-    check_manager_contract(text, (next_root / "uapi/supercall.h").read_text(encoding="utf-8"), p)
+    check_manager_contract(text, (next_root / "uapi/supercall.h").read_text(encoding="utf-8"))
     old = "$(shell cd $(GIT_ROOT) && [ -f .git/shallow ] && $(LPATH) git fetch --unshallow 2>/dev/null || true)"
     if text.count(old) != 1:
         raise ValueError("Unexpected Next Kbuild; version hook needs review")
@@ -93,6 +92,11 @@ def build(workspace: Path, output: Path, p: dict, jobs: int, baseline_artifact: 
         baseline_source = validate(baseline_artifact, p)
     sources = workspace / "sources"
     kernel = sources / "private/msm-google"
+    if sources.is_symlink() or output.resolve().is_relative_to(sources.resolve()):
+        raise ValueError("Keep the source checkout separate from the artifact output")
+    for path in (workspace / "out", workspace / "dist"):
+        if path.exists() or path.is_symlink():
+            raise ValueError(f"Build workspace already contains {path.name}; use a fresh workspace")
     verify_sources(sources, p)
     git = ["git", "-C", str(ROOT)]
     builder_revision = subprocess.check_output(git + ["rev-parse", "HEAD"], text=True).strip()
@@ -174,7 +178,7 @@ FILES="arch/arm64/boot/Image.lz4 vmlinux System.map .config Module.symvers"
     (output / "SHA256SUMS.txt").write_text(checksum)
     if not abi["compatible"]:
         raise ValueError("Module ABI changed. Artifacts are diagnostic only; local boot packing is blocked.")
-    check_artifact(output, p)
+    verify_release(output, p, require_module=False)
 
 
 if __name__ == "__main__":
