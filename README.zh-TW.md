@@ -13,13 +13,13 @@
 | 韌體 | `UP1A.231105.001.B2` |
 | 核心 | `4.19.278-g7b0944645172-ab10812814` |
 | KernelSU Next | `v3.4.0-legacy-pixel5` · 33306 · UAPI 5 |
-| 管理器 | [v3.4.2](https://github.com/KernelSU-Next/KernelSU-Next/releases/tag/v3.4.2) · 33355 · UAPI 5 · [相容性紀錄](docs/manager-33355.md) |
+| 管理器 | UAPI 5 · [官方版本目錄](sources/manager.lock.json) |
 | 整合方式 | Built-in、manual hooks；保留原廠 CFI/LTO/MODVERSIONS |
 | 選用 SUSFS | v1.5.5 NON-GKI／kernel-4.19；實驗 profile，已在一部裝置驗證開機與基本隱藏（[紀錄](docs/susfs-validation.md)） |
 | Bootloader | 已解鎖 |
 | 驗證狀態 | 已在一部裝置驗證開機與 ADB root，完整硬體測試待完成（[紀錄](docs/validation.md)） |
 
-**管理器相容性：** 使用官方 `KernelSU_Next_v3.4.2_33355-release.apk`。專案已鎖定並驗證 UAPI 5、最低核心版本、APK 雜湊、arm64 `ksud` 與簽章憑證。現有核心為 33306/UAPI 5，高於 Manager 33355 所需的最低核心版本 33188。靜態相容性已確認，但升級後仍需完成真機回歸。舊 v3.4.0 正式版 APK 33294 使用 UAPI 4，仍不相容。
+管理器目錄列出預設版本與可選版本。CI 在核心編譯前會驗證官方 APK 的數位簽章與 Manifest 欄位。[管理器相容性紀錄](docs/manager-33355.md) 說明目前的真機驗證範圍。
 
 僅支援上述裝置與原廠韌體。固定來源版本見[核心 profile](profiles/redfin-up1a-231105-001-b2.json)與[管理器 lock](sources/manager.lock.json)。
 
@@ -39,9 +39,9 @@ SUSFS 產物另含 `ksu_susfs_arm64`、來源 lock 與 `pixel5-susfs-module-v1.5
 
 啟動建置時勾選 `pack_boot`，即可在同一次 Actions run 完成編譯、打包與驗證。若打包失敗，可用 **Re-run failed jobs** 重試。若已有成功的建置，執行 **Pack Pixel 5 Boot Image**，填入 build run ID 並選擇相同 profile。打包工作會驗證建置 commit、產物雜湊、原廠模組 CRC、factory image 雜湊與重新產生的 AVB footer。
 
-安裝前可在本機驗證下載的 Manager APK：
+boot 產物附有管理器驗證報告，包含官方 APK 下載網址與雜湊。可用 `manager_version` 指定目錄中的其他版本。安裝 Android SDK Build Tools 35.0.0 後，也能在本機執行相同的簽章與 Manifest 檢查：
 
 ```bash
-python3 tools/verify_manager.py \
-  --apk KernelSU_Next_v3.4.2_33355-release.apk
+python3 tools/verify_manager.py --download --all-versions \
+  --build-tools "$ANDROID_HOME/build-tools/35.0.0"
 ```
