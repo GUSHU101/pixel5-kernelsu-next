@@ -20,6 +20,7 @@ def verify_reproduction(report: dict, receipt: dict) -> None:
     build = receipt["provenance"]["build"]
     hashes = report["hashes"]
     if (report["profile"] != receipt["profile"] or report["builder_revision"] != build["revision"]
+            or report["kernel_revision"] != receipt["kernel_source_revision"]
             or report["kernel_version"] != receipt["compatibility"]["kernel_version"]
             or report["manager_version"] != receipt["selected_package_manager"]
             or len(report["build_run_ids"]) != 2 or len(set(report["build_run_ids"])) != 2
@@ -41,16 +42,19 @@ def device_validation(receipt: dict, settings: dict, evidence_path: Path) -> dic
     report = json.loads(evidence_path.read_text(encoding="utf-8"))
     if any(report.get(key) != value for key, value in expected.items()):
         raise ValueError("Device validation does not identify the selected boot and Manager APK")
-    if (report.get("hardware_tested") is not True or not isinstance(report.get("tested_on"), str)
+    checks = report["checks"]
+    if (type(report.get("hardware_tested")) is not bool or not isinstance(report.get("tested_on"), str)
             or not report["tested_on"].strip() or not isinstance(report.get("evidence"), str)
-            or not report["evidence"].strip() or set(report["checks"]) != set(DEVICE_CHECKS)
-            or any(value is not True for value in report["checks"].values())):
-        raise ValueError("Device validation requires documented passing results for all checks")
+            or not report["evidence"].strip() or set(checks) != set(DEVICE_CHECKS)
+            or any(value is not None and type(value) is not bool for value in checks.values())):
+        raise ValueError("Device validation requires documented results with true, false, or null statuses")
+    if report["hardware_tested"] is not all(value is True for value in checks.values()):
+        raise ValueError("Full device validation requires passing results for every check")
     return report
 
 
 def prepare(packed: Path, output: Path, settings: dict, pack_revision: str, pack_run: int,
-            release_origin: dict, reproduction: Path | None, device_path: Path, stable: bool,
+            release_origin: dict, reproduction: Path | None, device_path: Path | None, stable: bool,
             comparison_origin: dict | None = None) -> dict:
     receipt = verify_bundle(packed, settings, pack_revision, pack_run)
     if receipt["selected_package_manager"] != manager_lock(settings)["version_code"]:
@@ -69,6 +73,8 @@ def prepare(packed: Path, output: Path, settings: dict, pack_revision: str, pack
             or not COMMIT_RE.fullmatch(comparison_origin["revision"]) or comparison_origin["run_id"] <= 0
             or comparison_origin["run_attempt"] <= 0):
         raise ValueError("Invalid comparison workflow provenance")
+    if device_path is None:
+        device_path = ROOT / "validation" / f"{settings['id']}-{receipt['boot_sha256']}.json"
     device = device_validation(receipt, settings, device_path)
     if stable and (reproduced is None or not device["hardware_tested"]):
         raise ValueError("Stable release requires matching reproducibility and physical Pixel 5 results")
@@ -109,10 +115,9 @@ def main(argv=None) -> None:
                   "run_id": args.release_run, "run_attempt": args.release_attempt,
                   "workflow": ".github/workflows/release-candidate.yml"}
         settings = profile(args.profile)
-        evidence = ROOT / "validation" / f"{args.profile}-{args.pack_run}.json"
         comparison = json.loads(args.comparison_origin.read_text(encoding="utf-8")) if args.comparison_origin else None
         receipt = prepare(args.packed, args.output, settings, args.pack_revision, args.pack_run,
-                          origin, args.reproduction, evidence, args.stable, comparison)
+                          origin, args.reproduction, None, args.stable, comparison)
     except (KeyError, TypeError, ValueError, OSError) as error:
         parser.exit(1, f"Release evidence failed: {error}\n")
     print(json.dumps(receipt, indent=2))

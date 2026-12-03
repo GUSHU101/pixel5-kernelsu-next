@@ -144,11 +144,23 @@ class BundleTests(unittest.TestCase):
         self.assertFalse(candidate["hardware_tested"])
         verify_checksum_manifest(staged, {"release-verification.json", "device-validation.json"})
         repro = {"profile": self.settings["id"], "builder_revision": SHA, "kernel_version": 33314,
+                 "kernel_revision": self.settings["next_revision"],
                  "manager_version": 33355, "build_run_ids": [RUN, 11], "reproducible": True,
                  "different_files": [], "configuration_drift": {"kernel.config": []}, "hashes": {
                      "Image.lz4": [receipt["image_lz4_sha256"]] * 2, "boot.img": [receipt["boot_sha256"]] * 2}}
         write_json(repro_path, repro)
         evidence = device_validation(receipt, self.settings, device_path)
+        evidence.update(tested_on="fixture", evidence="partial test fixture")
+        evidence["checks"]["wifi"] = True
+        write_json(device_path, evidence)
+        self.assertFalse(device_validation(receipt, self.settings, device_path)["hardware_tested"])
+        with self.assertRaisesRegex(ValueError, "physical Pixel 5"):
+            prepare(self.bundle, self.root / "incomplete", self.settings, PACK_SHA, 20, origin,
+                    repro_path, device_path, True)
+        evidence["hardware_tested"] = True
+        write_json(device_path, evidence)
+        with self.assertRaisesRegex(ValueError, "every check"):
+            device_validation(receipt, self.settings, device_path)
         evidence.update(hardware_tested=True, tested_on="fixture", evidence="test fixture",
                         checks=dict.fromkeys(DEVICE_CHECKS, True))
         write_json(device_path, evidence)

@@ -18,7 +18,7 @@
 | 可选 SUSFS | v1.5.5 NON-GKI / kernel-4.19 实验 profile |
 | Bootloader | 必须已解锁 |
 
-本项目采用 KernelSU Next 上游 `465490a`，版本为 `33314`，包含旧版内核 SELinux 写锁修复。Manager 33355 的最低内核版本是 `33188`，双方 UAPI 都是 `5`。官方 APK、arm64 `ksud` 和签名证书按锁定值校验。`33314` 的真机开机、root 和模块回归仍待验证。见 [管理器兼容性记录](docs/manager-33355.md)。
+本项目采用 KernelSU Next 上游 `465490a`，版本为 `33314`，包含旧版内核 SELinux 写锁修复。Manager 33355 的最低内核版本是 `33188`，双方 UAPI 都是 `5`。标准版已在一台 Pixel 5 完成开机、Shell Root 授权与撤销、模块脚本和 Wi‑Fi 验证。完整硬件验收仍在进行。见 [真机验证记录](docs/validation.md)。
 
 仅支持表中的设备和原厂固件。不要把产物用于其他机型、其他固件或锁定的 bootloader。
 

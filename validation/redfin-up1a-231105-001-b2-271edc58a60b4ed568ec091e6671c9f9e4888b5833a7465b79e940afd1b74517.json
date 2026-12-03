@@ -1,0 +1,38 @@
+{
+  "profile": "redfin-up1a-231105-001-b2",
+  "firmware": "UP1A.231105.001.B2",
+  "kernel_version": 33314,
+  "boot_sha256": "271edc58a60b4ed568ec091e6671c9f9e4888b5833a7465b79e940afd1b74517",
+  "stock_boot_sha256": "e2ce2f175d3443218c2d2a01906719931ad97ec839df8181df47ea780d96f6ea",
+  "manager_version": 33355,
+  "manager_apk_sha256": "774a5511f7034a4930e881114e202319cbdc34c5aaaa5c7c6b6d2902364e4c58",
+  "tested_on": "2026-12-03",
+  "evidence": "Temporary boot, three normal boots and stock boot recovery on one unlocked Pixel 5, slot b, using standard pack run 47140610224. Observations collected over USB ADB, fastboot and the Manager UI.",
+  "hardware_tested": false,
+  "checks": {
+    "normal_boot": true,
+    "root_grant_and_revoke": true,
+    "manager_core_functions": null,
+    "selinux_enforcing": true,
+    "module_boot_and_service": true,
+    "wifi": true,
+    "bluetooth": null,
+    "camera": null,
+    "cellular_and_calls": null,
+    "audio": null,
+    "touch": null,
+    "suspend_and_resume": null,
+    "repeated_reboots": true,
+    "stock_boot_recovery": true
+  },
+  "observations": {
+    "temporary_boot": "Android reached sys.boot_completed=1. The running config matched the artifact byte for byte with CFI, LTO, MODVERSIONS, KSU and Manual hooks enabled.",
+    "normal_boot": "Three normal boots from boot_b completed. The boot_b hash matched the modified image and SELinux was Enforcing after each boot.",
+    "module": "A mountless test module installed with ksud. The post-fs-data and service scripts both ran on the first and second normal boots. Disabling, enabling and uninstalling succeeded. The third normal boot confirmed the module and its temporary markers were removed.",
+    "manager": "The signed v3.4.2 APK showed Working, kernel 33314-5, Manager 33355-5 and Manual hooks. The Shell App Profile switched to Custom and back to Default. The SU log displayed grant events after enabling it. The ADB-only Shell SU setting toggled on and off. Both settings were restored to their initial disabled state.",
+    "root": "Shell returned UID 0 in u:r:ksu:s0 after authorization. Before authorization and after revocation, Shell could not invoke su. SELinux remained Enforcing.",
+    "network": "Wi-Fi associated and reached the local gateway. Bluetooth reported ON. The device reported no SIM, so mobile data and calls were not exercised.",
+    "stock_boot": "The initial boot_b hash matched the verified stock image. After restoring stock boot_b, its read-back SHA-256 matched the same image. Shell root was revoked. A normal stock boot then completed with SELinux Enforcing, no KSU config, and the expected stock configuration values.",
+    "kernel_log": "The temporary boot showed a kthread.c:906 warning previously recorded in the project. The inspected log had no soft lockup, RCU-stall, kernel-panic or CFI-failure match."
+  }
+}

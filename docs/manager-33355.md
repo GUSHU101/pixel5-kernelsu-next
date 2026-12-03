@@ -49,9 +49,9 @@ The historical 33323 artifact remains a separate recovery reference. Its upstrea
 
 CI compares ARM64 ioctl values, record layouts and shared feature IDs between the pinned kernel and both Manager versions. Manager 33355 and kernel 33314 both declare the ADB-only Shell SU feature ID. The CI report records optional features and shared interface mismatches separately.
 
-## On-device regression still required
+## On-device regression
 
-Static verification does not prove runtime behavior. After updating the APK with Android's normal package installer, verify all of the following before treating 33355 as hardware-validated:
+The 33314 standard profile passed the Manager status, Shell authorization and revocation, SELinux Enforcing, and module boot-script checks on one Pixel 5. The [device record](validation.md#33314-device-acceptance) lists the remaining physical checks. To complete device validation, verify the following after installing the official APK:
 
 1. Manager shows `Working`, kernel `33314-5`, and `Manual hooks`.
 2. The existing Superuser allowlist is present and Shell authorization works.

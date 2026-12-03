@@ -17,7 +17,7 @@ Build a KernelSU Next kernel for Pixel 5 using GitHub Actions.
 | Integration | Built-in, manual hooks; stock CFI/LTO/MODVERSIONS retained |
 | Optional SUSFS | v1.5.5 NON-GKI / kernel-4.19; experimental profile ([33306 device record](docs/susfs-validation.md)) |
 | Bootloader | Unlocked |
-| Validation | 33314 awaits Pixel 5 boot and root testing ([33306 device record](docs/validation.md)) |
+| Validation | 33314 standard passed boot, Shell root, module and Wi‑Fi checks on one Pixel 5. See the [device record](docs/validation.md). |
 
 The Manager catalog selects the default release and the explicitly supported alternatives. CI checks every listed APK and the ARM64 source ABI. The build validates the selection offline and boot packing verifies the selected APK. The [Manager compatibility record](docs/manager-33355.md) describes the device validation.
 
@@ -37,7 +37,7 @@ Leave `baseline_run_id` empty for a fresh stock baseline. A successful earlier s
 
 The SUSFS artifact also includes `ksu_susfs_arm64`, its source lock, and `pixel5-susfs-module-v1.5.5.zip`. Install this mountless module only after booting the matching SUSFS kernel. SUS_SU and automatic overlayfs spoofing are disabled. SUSFS does not guarantee that every app will accept a rooted or unlocked device.
 
-Enable `pack_boot` when starting the build to compile, pack and verify a boot image in one GitHub Actions run. Use **Re-run failed jobs** to retry a failed packing job. To pack an existing successful build, run **Pack Pixel 5 Boot Image** with its run ID and profile. The pack job checks the build revision, artifact hashes, factory image hashes, stock module CRCs and regenerated AVB footer before uploading the result.
+Enable `pack_boot` to compile, pack and verify a boot image in one GitHub Actions run. To pack an existing successful build, run **Pack Pixel 5 Boot Image** with its run ID and profile. Before uploading, the pack job rechecks the complete bundle, including build and pack provenance, factory image hashes, all 218 stock modules, the regenerated AVB footer, the official Manager APK and the ARM64 Manager UAPI.
 
 The boot artifact includes a verification report with the official APK download URL and checksum. Set `manager_version` to pair the boot artifact with another listed Manager. To run the same signature and Manifest checks locally, install Android SDK Build Tools 35.0.0 and run:
 
@@ -45,3 +45,5 @@ The boot artifact includes a verification report with the official APK download 
 python3 tools/verify_manager.py --download --all-versions \
   --build-tools "$ANDROID_HOME/build-tools/35.0.0"
 ```
+
+The release workflow packages the standard build with default Manager 33355. Stable publication requires a successful comparison of two independent builds and a [physical validation record](docs/validation.md#33314-device-acceptance) for the selected boot and APK.

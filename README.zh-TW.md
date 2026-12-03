@@ -17,9 +17,11 @@
 | 整合方式 | Built-in、manual hooks；保留原廠 CFI/LTO/MODVERSIONS |
 | 選用 SUSFS | v1.5.5 NON-GKI／kernel-4.19，實驗 profile（[33306 真機紀錄](docs/susfs-validation.md)） |
 | Bootloader | 已解鎖 |
-| 驗證狀態 | 33314 的開機與 root 測試待完成（[33306 真機紀錄](docs/validation.md)） |
+| 驗證狀態 | 33314 標準版已在一部 Pixel 5 驗證開機、Shell root、模組及 Wi‑Fi（[真機紀錄](docs/validation.md)） |
 
 管理器目錄列出預設版本與可選版本。CI 會驗證所有列出的 APK 和 ARM64 介面。核心編譯前會離線檢查所選版本，打包時會驗證所選的 APK。[管理器相容性紀錄](docs/manager-33355.md) 說明目前的真機驗證範圍。
+
+打包工作流程上傳前會驗證完整產物，包含編譯與封裝來源、218 個原廠模組、AVB 簽章，以及官方 APK 和 ARM64 UAPI 報告。發布流程使用預設管理器 33355。穩定版需要兩次獨立編譯的復現報告和對應映像的[真機驗收紀錄](docs/validation.md#33314-device-acceptance)。
 
 僅支援上述裝置與原廠韌體。固定來源版本見[核心 profile](profiles/redfin-up1a-231105-001-b2.json)與[管理器 lock](sources/manager.lock.json)。
 

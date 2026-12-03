@@ -175,6 +175,7 @@ class ManagerTests(unittest.TestCase):
                 (signature, badging, None),
                 (signature.replace("true", "false"), badging, "v2 signer"),
                 (signature.replace(lock["certificate_sha256"], "0" * 64), badging, "v2 signer"),
+                (signature, badging * 2, "unique APK Manifest"),
                 (signature, badging.replace(lock["package"], "invalid.package"), "Manifest package"),
                 (signature, badging.replace(str(lock["version_code"]), "1"), "Manifest version"),
             )
@@ -186,6 +187,9 @@ class ManagerTests(unittest.TestCase):
                             verify_android_tools(apk, lock, sdk, "java")
                     else:
                         verify_android_tools(apk, lock, sdk, "java")
+            (sdk / "lib" / "apksigner.jar").unlink()
+            with self.assertRaisesRegex(ValueError, "must include"):
+                verify_android_tools(apk, lock, sdk, "java")
 
     def test_integrity_report_leaves_runtime_and_unrun_sdk_checks_unset(self):
         settings = profile()
@@ -205,6 +209,14 @@ class ManagerTests(unittest.TestCase):
                 self.assertIsNone(report["runtime_compatible"])
                 lock["embedded_ksud_arm64_sha256"] = "0" * 64
                 with self.assertRaisesRegex(ValueError, "ksud payload"):
+                    verify_apk(apk, settings["id"])
+                lock["embedded_ksud_arm64_sha256"] = hashlib.sha256(b"fixture").hexdigest()
+                with patch("verify_manager.verify_android_tools") as sdk_verify:
+                    sdk_report = verify_apk(apk, settings["id"], build_tools=apk.parent)
+                self.assertTrue(sdk_report["apk_signature_verified"])
+                sdk_verify.assert_called_once()
+                lock["apk_sha256"] = "0" * 64
+                with self.assertRaisesRegex(ValueError, "SHA-256"):
                     verify_apk(apk, settings["id"])
 
 

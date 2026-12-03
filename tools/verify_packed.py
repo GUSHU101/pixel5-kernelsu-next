@@ -111,6 +111,7 @@ def verify_bundle(directory: Path, settings: dict, expected_packer: str | None =
         run_avb("verify_image", "--image", str(renamed), "--key", str(TEST_KEY))
     return {
         "profile": settings["id"],
+        "kernel_source_revision": settings["next_revision"],
         "builder_revision": build["builder_revision"],
         "boot_sha256": pack["sha256"],
         "boot_file": image_name,

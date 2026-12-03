@@ -4,7 +4,9 @@ Target: Pixel 5 redfin, stock Android 14 UP1A.231105.001.B2.
 
 ## Current Manager compatibility
 
-The current profiles pin KernelSU Next 33314 at [upstream commit `465490a`](https://github.com/KernelSU-Next/KernelSU-Next/commit/465490a26667ba4cf00b3be975a7e28e53978829). Manager 33355 and kernel 33314 use UAPI 5, and 33314 exceeds the Manager's minimum of 33188. The verifier checks the APK and its signer against the locked official release. See [the Manager compatibility record](manager-33355.md). The 33314 build still needs physical Pixel 5 testing.
+The current profiles pin KernelSU Next 33314 at [upstream commit `465490a`](https://github.com/KernelSU-Next/KernelSU-Next/commit/465490a26667ba4cf00b3be975a7e28e53978829). Manager 33355 and kernel 33314 use UAPI 5, and 33314 exceeds the Manager's minimum of 33188. The verifier checks the APK and its signer against the locked official release. See [the Manager compatibility record](manager-33355.md).
+
+The [33314 standard boot device record](../validation/redfin-up1a-231105-001-b2-271edc58a60b4ed568ec091e6671c9f9e4888b5833a7465b79e940afd1b74517.json) covers one Pixel 5 and the exact Manager 33355 APK. It records three normal boots, Shell root authorization and revocation, SELinux Enforcing, module scripts in both boot phases, Wi-Fi connectivity, and stock `boot_b` recovery with a matching partition hash. Full hardware acceptance is pending.
 
 ## 33314 device acceptance
 
@@ -18,7 +20,7 @@ Use the candidate's `device-validation.json` to record results for the exact boo
 | Hardware | Exercise Wi-Fi connections, Bluetooth, camera capture, calls and mobile data, audio, touch, sleep and wake. Record each result. |
 | Original boot recovery | Verify the supplied stock boot hash, restore that image to the recorded slot on the unlocked device, then verify a normal boot and stock behavior. Record the restored image SHA-256 and slot. |
 
-Once all checks pass, set `hardware_tested` to `true` and commit the completed report as `validation/<profile>-<pack_run_id>.json`. The release workflow rechecks the image and APK hashes and requires a matching successful reproducibility report before accepting `publish_stable`. Keep the candidate's pending results while a device is unavailable.
+Commit the report as `validation/<profile>-<boot_sha256>.json`. Use `null` for pending checks, `false` for failures, and keep `hardware_tested` false until every check passes. The release workflow rechecks the image and APK hashes and requires a matching successful reproducibility report before accepting `publish_stable`.
 
 ## Historical device validation with kernel 33306 and Manager 33323
 
