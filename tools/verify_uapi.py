@@ -23,7 +23,8 @@ def stage_headers(repository: Path, revision: str, destination: Path) -> None:
     tree.mkdir(parents=True)
     if subprocess.run(git + ["cat-file", "-e", f"{revision}^{{commit}}"],
                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
-        subprocess.run(git + ["fetch", "--quiet", "--depth=1", "--no-tags", UPSTREAM, revision],
+        subprocess.run(git + ["-c", "maintenance.auto=false", "-c", "gc.auto=0", "fetch",
+                              "--quiet", "--depth=1", "--no-tags", UPSTREAM, revision],
                        check=True)
     for name in HEADERS:
         (tree / name).write_bytes(subprocess.check_output(git + ["show", f"{revision}:uapi/{name}"]))
