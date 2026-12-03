@@ -8,6 +8,8 @@ The current profiles pin KernelSU Next 33314 at [upstream commit `465490a`](http
 
 The [33314 standard boot device record](../validation/redfin-up1a-231105-001-b2-271edc58a60b4ed568ec091e6671c9f9e4888b5833a7465b79e940afd1b74517.json) covers one Pixel 5 and the exact Manager 33355 APK. It records three normal boots, Shell root authorization and revocation, SELinux Enforcing, module scripts in both boot phases, Wi-Fi connectivity, and stock `boot_b` recovery with a matching partition hash. Full hardware acceptance is pending.
 
+Two independent GitHub-hosted builds compiled fresh stock baselines and produced matching `Image.lz4`, boot images, symbol tables, ABI reports and configuration values. Their boot image hash matches the device record. [Reproducibility run](https://github.com/GUSHU101/pixel5-kernelsu-next/actions/runs/47151113653)
+
 ## 33314 device acceptance
 
 Use the candidate's `device-validation.json` to record results for the exact boot image and official Manager APK on a Pixel 5 running `UP1A.231105.001.B2`. Keep the fingerprints and SHA-256 values in the generated file. Enter `tested_on` with the test date and `evidence` with a link or a short record of how the checks were performed. Set a check to `true` only after observing it on the device.
