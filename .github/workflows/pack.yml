@@ -124,8 +124,11 @@ jobs:
             > packed/README-FLASH.txt
 
           cd packed
-          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\0' \
-            | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+          files=(*.img *.json README-FLASH.txt)
+          if [[ "$PROFILE" == *-susfs ]]; then
+            files+=(pixel5-susfs-module-v1.5.5.zip)
+          fi
+          sha256sum -- "${files[@]}" > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
 
       - name: Upload packed boot image

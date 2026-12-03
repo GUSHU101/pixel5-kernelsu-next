@@ -15,7 +15,7 @@ from common import boot_parts, text_digest
 VENDOR = Path(__file__).resolve().parent / "vendor"
 AVBTOOL = VENDOR / "avbtool.py"
 TEST_KEY = VENDOR / "testkey_rsa2048.pem"
-AVBTOOL_SHA256 = "8b7afa9aad7326d2528903a87eb9e5a37ae22bf20b24a71037552ac0cb30ad98"
+AVBTOOL_SHA256 = "fcc15ebd24e039bd57b978c9a4cea83a93c63b6010fa6eade42a65a61cace369"
 TEST_KEY_SHA256 = "f1d5765a2bdfb92fb08aee021107c7ac1a7a3f590dafd853771c85375ef0fbd7"
 
 

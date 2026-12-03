@@ -615,31 +615,34 @@ def verify_vbmeta_signature(vbmeta_header, vbmeta_blob):
               'e=INTEGER:{}\n').format(hex(modulus).rstrip('L'),
                                        hex(exponent).rstrip('L'))
 
-  with tempfile.NamedTemporaryFile() as asn1_tmpfile:
-    asn1_tmpfile.write(asn1_str.encode('ascii'))
-    asn1_tmpfile.flush()
+  # Native Windows OpenSSL cannot reopen the delete-on-close file handle
+  # used by NamedTemporaryFile.
+  with tempfile.TemporaryDirectory() as scratch:
+    asn1_path = os.path.join(scratch, 'pubkey.cnf')
+    der_path = os.path.join(scratch, 'pubkey.der')
+    with open(asn1_path, 'wb') as asn1_tmpfile:
+      asn1_tmpfile.write(asn1_str.encode('ascii'))
 
-    with tempfile.NamedTemporaryFile() as der_tmpfile:
-      p = subprocess.Popen(
-          ['openssl', 'asn1parse', '-genconf', asn1_tmpfile.name, '-out',
-           der_tmpfile.name, '-noout'])
-      retcode = p.wait()
-      if retcode != 0:
-        raise AvbError('Error generating DER file')
+    p = subprocess.Popen(
+        ['openssl', 'asn1parse', '-genconf', asn1_path, '-out', der_path,
+         '-noout'])
+    retcode = p.wait()
+    if retcode != 0:
+      raise AvbError('Error generating DER file')
 
-      p = subprocess.Popen(
-          ['openssl', 'rsautl', '-verify', '-pubin', '-inkey', der_tmpfile.name,
-           '-keyform', 'DER', '-raw'],
-          stdin=subprocess.PIPE,
-          stdout=subprocess.PIPE,
-          stderr=subprocess.PIPE)
-      (pout, perr) = p.communicate(sig_blob)
-      retcode = p.wait()
-      if retcode != 0:
-        raise AvbError('Error verifying data: {}'.format(perr))
-      if pout != padding_and_digest:
-        sys.stderr.write('Signature not correct\n')
-        return False
+    p = subprocess.Popen(
+        ['openssl', 'rsautl', '-verify', '-pubin', '-inkey', der_path,
+         '-keyform', 'DER', '-raw'],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE)
+    (pout, perr) = p.communicate(sig_blob)
+    retcode = p.wait()
+    if retcode != 0:
+      raise AvbError('Error verifying data: {}'.format(perr))
+    if pout != padding_and_digest:
+      sys.stderr.write('Signature not correct\n')
+      return False
   return True
 
 

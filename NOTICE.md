@@ -14,4 +14,4 @@ KernelSU Next's kernel directory is GPL-2.0-only. Its remaining components have 
 
 Google factory images and proprietary device files are not included or redistributed here. Users obtain their own images and pack them locally.
 
-`tools/vendor/avbtool.py` is the unmodified Android Open Source Project avbtool and retains its original MIT copyright and license header. `tools/vendor/testkey_rsa2048.pem` is Google's publicly distributed AVB test signing fixture, intentionally included for unlocked-device development. It is not a user credential or an OEM signing key. Exact upstream paths, commit and checksums are recorded in `tools/vendor/README.md`.
+`tools/vendor/avbtool.py` is Android Open Source Project avbtool with a Windows temporary-file compatibility patch. It retains its original MIT copyright and license header. `tools/vendor/testkey_rsa2048.pem` is Google's publicly distributed AVB test signing fixture, intentionally included for unlocked-device development. It is not a user credential or an OEM signing key. Exact upstream paths, commit and checksums are recorded in `tools/vendor/README.md`.
