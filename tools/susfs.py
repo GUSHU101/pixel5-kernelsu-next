@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from common import ROOT, config_values, digest
+from common import ROOT, config_values, text_digest
 
 
 def sources(p: dict) -> tuple[Path, dict]:
@@ -27,7 +27,7 @@ def sources(p: dict) -> tuple[Path, dict]:
     if set(lock["files"]) != required:
         raise ValueError("Incomplete SUSFS source manifest")
     for name, expected in lock["files"].items():
-        if digest(directory / name) != expected:
+        if text_digest(directory / name) != expected:
             raise ValueError(f"SUSFS source checksum mismatch: {name}")
     return directory, lock
 

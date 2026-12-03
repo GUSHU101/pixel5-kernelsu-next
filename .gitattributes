@@ -1,2 +1,10 @@
+# Integrity locks use canonical LF bytes. Keep checkouts stable even when the
+# user's global Git configuration enables core.autocrlf.
+* text=auto eol=lf
+
 # Patch context intentionally preserves upstream indentation and empty lines.
 patches/*.patch -whitespace
+
+*.img binary
+*.ko binary
+*.zip binary

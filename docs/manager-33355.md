@@ -1,0 +1,49 @@
+# Manager 33355 compatibility record
+
+Target kernel: Pixel 5 `redfin`, KernelSU Next 33306, UAPI 5, built from commit `8869bd768d6650198810f2395c2762fabefc8557`.
+
+## Result
+
+Official KernelSU Next Manager v3.4.2 / 33355 is statically compatible with this kernel:
+
+| Contract | Manager 33355 | Pinned kernel | Result |
+| --- | --- | --- | --- |
+| UAPI | 5 | 5 | Match |
+| Minimum kernel version | 33188 | 33306 | Pass |
+| Package | `com.rifsxd.ksunext` | Expected official package | Match |
+| Signing certificate SHA-256 | `79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7` | Same hash compiled by upstream KernelSU Next Kbuild | Match |
+
+The kernel commit remains pinned because it has already passed the Pixel 5 compile, ABI, boot and root checks. Manager 33355 does not require a kernel commit upgrade: its published source still uses UAPI 5 and accepts kernels from version 33188. Changing the legacy 4.19 integration merely to match the Manager's version number would invalidate the existing patches and hardware evidence without improving the compatibility contract.
+
+## Official APK lock
+
+| Field | Value |
+| --- | --- |
+| Release | [KernelSU Next v3.4.2](https://github.com/KernelSU-Next/KernelSU-Next/releases/tag/v3.4.2) |
+| Release commit | `4c706b5938665866ebe16944a481a7b91e3396af` |
+| File | `KernelSU_Next_v3.4.2_33355-release.apk` |
+| Size | 16,682,167 bytes |
+| APK SHA-256 | `774a5511f7034a4930e881114e202319cbdc34c5aaaa5c7c6b6d2902364e4c58` |
+| arm64 `libksud.so` SHA-256 | `7794fb0546955e10b3b61a2771b325d52e47ac1d4702970c9a46e3b1667db042` |
+| Signing certificate | 998-byte DER certificate; SHA-256 shown above |
+
+The machine-readable record is `sources/manager.lock.json`. `tools/verify_manager.py` verifies the whole APK digest first, then independently parses the APK v2 signing block and checks the embedded arm64 daemon.
+
+```bash
+python3 tools/verify_manager.py \
+  --apk KernelSU_Next_v3.4.2_33355-release.apk
+```
+
+Expected result includes `"compatible": true`, kernel 33306, Manager 33355 and UAPI 5.
+
+## On-device regression still required
+
+Static verification does not prove runtime behavior. After updating the APK with Android's normal package installer, verify all of the following before treating 33355 as hardware-validated:
+
+1. Manager shows `Working`, kernel `33306-5`, and `Manual hooks`.
+2. The existing Superuser allowlist is present and Shell authorization works.
+3. `adb shell su -c id` returns UID 0 while SELinux remains Enforcing.
+4. Installed modules load, post-fs-data/service scripts finish, and a normal reboot completes.
+5. For the SUSFS profile, the matching v1.5.5 module recreates its status file and reports the expected kernel-side version.
+
+The earlier physical validation used Manager 33323. Until the checklist above is recorded for 33355, documentation must describe 33355 as statically compatible rather than device-verified.

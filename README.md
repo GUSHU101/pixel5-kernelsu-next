@@ -1,6 +1,6 @@
 # Pixel 5 KernelSU Next Builder
 
-[正體中文](README.zh-TW.md)
+[简体中文](README.zh-CN.md) · [正體中文](README.zh-TW.md)
 
 Build a KernelSU Next kernel for Pixel 5 using GitHub Actions.
 
@@ -13,13 +13,13 @@ Build a KernelSU Next kernel for Pixel 5 using GitHub Actions.
 | Firmware | `UP1A.231105.001.B2` |
 | Kernel | `4.19.278-g7b0944645172-ab10812814` |
 | KernelSU Next | `v3.4.0-legacy-pixel5` · 33306 · UAPI 5 |
-| Manager | [v3.4.0-29-g3daa5787](https://github.com/KernelSU-Next/KernelSU-Next/actions/runs/37513294225) · 33323 · UAPI 5 |
+| Manager | [v3.4.2](https://github.com/KernelSU-Next/KernelSU-Next/releases/tag/v3.4.2) · 33355 · UAPI 5 · [compatibility record](docs/manager-33355.md) |
 | Integration | Built-in, manual hooks; stock CFI/LTO/MODVERSIONS retained |
 | Optional SUSFS | v1.5.5 NON-GKI / kernel-4.19; experimental profile, boot and basic hiding verified on one device ([record](docs/susfs-validation.md)) |
 | Bootloader | Unlocked |
 | Validation | Boot and ADB root verified on one device; full hardware testing pending ([record](docs/validation.md)) |
 
-**Manager compatibility:** use the linked, verified UAPI 5 build. Sign in to GitHub and download its `manager` artifact. The v3.4.0 release APK (33294, UAPI 4) is incompatible with this kernel.
+**Manager compatibility:** use the official `KernelSU_Next_v3.4.2_33355-release.apk`. Its UAPI 5 contract, minimum kernel version, whole-file hash, embedded arm64 `ksud`, and signing certificate are pinned and verified. The kernel is 33306/UAPI 5, above Manager 33355's minimum kernel version 33188. Static compatibility is verified; the Manager upgrade still needs an on-device regression pass. Older v3.4.0 release APK 33294 uses UAPI 4 and remains incompatible.
 
 Only the device and stock firmware listed above are supported. Exact source versions are recorded in the [kernel profile](profiles/redfin-up1a-231105-001-b2.json) and [Manager lock](sources/manager.lock.json).
 
@@ -31,8 +31,17 @@ Only the device and stock firmware listed above are supported. Exact source vers
 4. Wait for the build and ABI checks to succeed.
 5. Open the successful run and download `pixel5-<profile>-<run_number>` from **Artifacts**, matching the selected profile.
 
-The artifact contains `Image.lz4`, ABI reports, build metadata and logs. Artifacts from failed runs are for diagnostics only.
+The artifact contains `Image.lz4`, ABI reports, build metadata and logs. Failed builds can upload logs and reports named `pixel5-diagnostics-…`.
 
 Leave `baseline_run_id` empty for a fresh stock baseline. An earlier successful standard-profile run in your fork can be reused only after source, checksum and stock-config validation; all stock export CRCs are still compared.
 
 The SUSFS artifact also includes `ksu_susfs_arm64`, its source lock, and `pixel5-susfs-module-v1.5.5.zip`. Install this mountless module only after booting the matching SUSFS kernel. SUS_SU and automatic overlayfs spoofing are disabled. SUSFS does not guarantee that every app will accept a rooted or unlocked device.
+
+To create a ready-to-test boot package entirely in Actions, run **Pack Pixel 5 Boot Image**, enter the successful build run ID, and select the same profile. Both standard and SUSFS profiles are supported; the workflow checks the run identity, all artifact hashes, stock module CRCs, factory-image hash, and regenerated AVB footer before upload.
+
+Verify a downloaded Manager APK locally before installation:
+
+```bash
+python3 tools/verify_manager.py \
+  --apk KernelSU_Next_v3.4.2_33355-release.apk
+```

@@ -1,0 +1,81 @@
+# Pixel 5 KernelSU Next 构建器
+
+[English](README.md) · [正體中文](README.zh-TW.md)
+
+通过 GitHub Actions 为 Pixel 5 构建、校验并打包 KernelSU Next 内核。
+
+## 已锁定的配置
+
+| 项目 | 配置 |
+| --- | --- |
+| 设备 | Google Pixel 5（`redfin`） |
+| 系统 | Google 原厂 Android 14 |
+| 固件 | `UP1A.231105.001.B2` |
+| 内核 | `4.19.278-g7b0944645172-ab10812814` |
+| KernelSU Next | `v3.4.0-legacy-pixel5` · 33306 · UAPI 5 |
+| Manager | [官方 v3.4.2](https://github.com/KernelSU-Next/KernelSU-Next/releases/tag/v3.4.2) · 33355 · UAPI 5 |
+| 集成方式 | 内置、manual hooks；保留原厂 CFI/LTO/MODVERSIONS |
+| 可选 SUSFS | v1.5.5 NON-GKI / kernel-4.19 实验 profile |
+| Bootloader | 必须已解锁 |
+
+Manager 33355 的最低内核版本是 33188；本项目内核版本为 33306，双方 UAPI 都是 5。官方 APK 的完整 SHA-256、arm64 `ksud`、签名证书、发布 commit 和文件大小都已锁定并校验，详见 [33355 兼容性记录](docs/manager-33355.md)。目前完成的是静态兼容验证，升级 Manager 后仍应进行真机回归。
+
+仅支持表中的设备和原厂固件。不要把产物用于其他机型、其他固件或锁定的 bootloader。
+
+## 构建
+
+1. Fork 本仓库并启用 Actions。
+2. 打开 **Actions → Build Pixel 5 KernelSU Next → Run workflow**。
+3. 选择标准 profile `redfin-up1a-231105-001-b2`，或实验性 SUSFS profile `redfin-up1a-231105-001-b2-susfs`。
+4. 等待源码锁、单元测试、内核编译、配置漂移和全部导出符号 CRC 校验通过。
+5. 从成功的 run 下载 `pixel5-<profile>-<run_number>`。
+
+失败的构建会将已有的日志和报告另存为 `pixel5-diagnostics-…`。下载构建产物后，可运行 `python tools/artifact.py --artifact-dir <目录> --profile <配置名>` 检查完整性。
+
+`baseline_run_id` 留空时会重新构建原厂基准。也可以填写本 Fork 中较早的成功标准 profile run；工作流会先核验 run 类型、源码锁、校验和、原厂配置和 ABI，不能用它绕过基准检查。
+
+## 自动打包 boot
+
+运行 **Pack Pixel 5 Boot Image**，填写成功的 build run ID，并选择与构建完全相同的 profile。工作流会：
+
+- 验证 build run 身份和产物清单；
+- 下载并校验固定 SHA-256 的官方 factory image；
+- 检查原厂 `vendor_boot` 中所有模块的 vermagic 和导入 CRC；
+- 保留原厂 ramdisk，替换内核；
+- 重新生成并验证 AVB footer；
+- 同时提供原厂 boot 备份、打包报告和完整校验和。
+
+SUSFS profile 的打包产物还会包含匹配的 `pixel5-susfs-module-v1.5.5.zip`。SUS_SU 和自动 overlayfs 伪装保持关闭；SUSFS 不能保证第三方应用接受 root 或已解锁设备。
+
+## 本地打包
+
+使用 Python 3.11+，并确保 `lz4` 与 `openssl` 在 PATH 中。下载匹配的构建产物后，用下面的命令核验并打包标准版。SUSFS 版在三条命令中都使用 `--profile redfin-up1a-231105-001-b2-susfs`。
+
+```bash
+python tools/artifact.py --artifact-dir artifacts
+python tools/factory.py --archive factory.zip --output-dir stock
+python tools/pack_boot.py --stock-dir stock --artifact-dir artifacts --output-dir packed
+```
+
+`python tools/factory.py --url` 会显示锁定的 Google 工厂包下载地址。提取器直接读取内层 ZIP，并在两个镜像的 SHA-256 均匹配后生成 `stock` 目录。
+
+## Manager 33355
+
+从 KernelSU Next 官方 v3.4.2 Release 下载 `KernelSU_Next_v3.4.2_33355-release.apk`，安装前执行：
+
+```bash
+python3 tools/verify_manager.py \
+  --apk KernelSU_Next_v3.4.2_33355-release.apk
+```
+
+验证器会同时检查文件名、大小、APK SHA-256、v2 签名证书、arm64 `ksud` 和当前内核的版本/UAPI 合约。升级后应确认 Manager 显示 `Working`、内核 `33306-5`、`Manual hooks`，并重新测试授权、`su -c id`、模块和重启。
+
+## 本地快速检查
+
+```bash
+python3 tools/verify_project.py --json
+python3 -m compileall -q tools tests
+python3 -m unittest discover -s tests -v
+```
+
+完整内核编译需要 Linux x86_64、约 30 GiB 可用空间和工作流列出的依赖。更详细的构建约束与验证边界见 [开发说明](docs/development.md) 和 [真机验证记录](docs/validation.md)。

@@ -8,6 +8,14 @@ on:
         description: Successful kernel build Run ID
         required: true
         type: string
+      profile:
+        description: Profile used by the selected build run
+        type: choice
+        required: true
+        default: redfin-up1a-231105-001-b2
+        options:
+          - redfin-up1a-231105-001-b2
+          - redfin-up1a-231105-001-b2-susfs
 
 permissions:
   contents: read
@@ -20,9 +28,7 @@ jobs:
 
     env:
       BUILD_RUN_ID: ${{ inputs.build_run_id }}
-      PROFILE: redfin-up1a-231105-001-b2
-      FACTORY_URL: https://dl.google.com/dl/android/aosp/redfin-up1a.231105.001.b2-factory-4e5a2679.zip
-      FACTORY_SHA256: 4e5a26793d8400f13b72cbd17aeb284e040b3236436f0c6f3119ccc77d4495ad
+      PROFILE: ${{ inputs.profile }}
 
     steps:
       - name: Checkout
@@ -38,14 +44,16 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y lz4 openssl unzip curl
+          sudo apt-get install -y lz4 openssl curl
 
       - name: Test tooling
         run: |
+          python3 tools/verify_project.py --json
           python3 -m compileall -q tools tests
           python3 -m unittest discover -s tests -v
 
       - name: Download verified build artifact
+        id: download_build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -55,60 +63,37 @@ jobs:
 
           RUN_API="repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN_ID"
 
-          test "$(gh api "$RUN_API" --jq '.conclusion')" = success
-          test "$(gh api "$RUN_API" --jq '.path')" = .github/workflows/build.yml
-
-          RUN_NUMBER=$(gh api "$RUN_API" --jq '.run_number')
+          RUN_INFO=$(gh api "$RUN_API" --jq \
+            'select(.conclusion == "success" and .path == ".github/workflows/build.yml" and .event == "workflow_dispatch") | [.run_number, .head_sha] | @tsv')
+          read -r RUN_NUMBER BUILDER_SHA <<< "$RUN_INFO"
+          [[ "$RUN_NUMBER" =~ ^[0-9]+$ && "$BUILDER_SHA" =~ ^[0-9a-f]{40}$ ]]
           ARTIFACT_NAME="pixel5-${PROFILE}-${RUN_NUMBER}"
 
           gh run download "$BUILD_RUN_ID" \
             --repo "$GITHUB_REPOSITORY" \
             --name "$ARTIFACT_NAME" \
             --dir kernel-artifact
+          printf 'revision=%s\n' "$BUILDER_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Verify kernel artifact
-        working-directory: kernel-artifact
-        run: sha256sum -c SHA256SUMS.txt
+        env:
+          BUILDER_SHA: ${{ steps.download_build.outputs.revision }}
+        run: |
+          python3 tools/artifact.py --profile "$PROFILE" --artifact-dir kernel-artifact \
+            --expected-builder "$BUILDER_SHA"
 
       - name: Download official factory image
         run: |
+          FACTORY_URL=$(python3 tools/factory.py --profile "$PROFILE" --url)
           curl --fail --location \
             --proto '=https' \
             --retry 3 \
             "$FACTORY_URL" \
             --output factory.zip
 
-          echo "$FACTORY_SHA256  factory.zip" | sha256sum -c -
-
       - name: Extract stock images
         run: |
-          mkdir stock
-
-          python3 - <<'PY'
-          from zipfile import ZipFile
-          from pathlib import Path
-          import shutil
-
-          with ZipFile("factory.zip") as outer:
-              names = [
-                  n for n in outer.namelist()
-                  if n.endswith(
-                      "/image-redfin-up1a.231105.001.b2.zip"
-                  )
-              ]
-              if len(names) != 1:
-                  raise ValueError("Unexpected factory archive")
-
-              with outer.open(names[0]) as src:
-                  with open("factory-inner.zip", "wb") as dst:
-                      shutil.copyfileobj(src, dst)
-
-          with ZipFile("factory-inner.zip") as inner:
-              for name in ("boot.img", "vendor_boot.img"):
-                  with inner.open(name) as src:
-                      with open(Path("stock") / ("stock-" + name), "wb") as dst:
-                          shutil.copyfileobj(src, dst)
-          PY
+          python3 tools/factory.py --profile "$PROFILE" --archive factory.zip --output-dir stock
 
       - name: Pack and validate boot image
         run: |
@@ -123,10 +108,15 @@ jobs:
           cp stock/stock-boot.img packed/
           cp kernel-artifact/build-info.json packed/
           cp kernel-artifact/abi-report.json packed/
+          if [[ "$PROFILE" == *-susfs ]]; then
+            cp kernel-artifact/pixel5-susfs-module-v1.5.5.zip packed/
+          fi
 
           printf '%s\n' \
             'Device: Pixel 5 redfin' \
             'Firmware: UP1A.231105.001.B2' \
+            "Profile: $PROFILE" \
+            'Compatible Manager: official KernelSU Next v3.4.2 (33355), UAPI 5.' \
             'Unlocked bootloader required.' \
             'Back up data and test temporary boot first.' \
             'Do not relock with a modified boot image.' \
@@ -134,13 +124,14 @@ jobs:
             > packed/README-FLASH.txt
 
           cd packed
-          sha256sum *.img *.json README-FLASH.txt > SHA256SUMS.txt
+          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\0' \
+            | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
 
       - name: Upload packed boot image
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: pixel5-packed-${{ github.run_number }}
+          name: pixel5-packed-${{ inputs.profile }}-${{ github.run_number }}
           path: packed/
           if-no-files-found: error
           retention-days: 14

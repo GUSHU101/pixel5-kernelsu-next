@@ -2,34 +2,17 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shutil
 import struct
 import subprocess
 from pathlib import Path
 
-from common import (PROFILE_ID, artifact_file_names, boot_parts, compare_abi, cpio_entries, digest,
-                    module_versions, profile, replace_kernel, symvers)
+from artifact import check_artifact
+from common import (PROFILE_ID, boot_parts, cpio_entries, digest, module_versions,
+                    profile, replace_kernel, symvers)
 from avb_boot import regenerate_footer
-
-
-def check_artifact(artifact: Path, p: dict) -> dict:
-    info = json.loads((artifact / "build-info.json").read_text())
-    if info.get("schema_version") != 1 or info.get("profile") != p:
-        raise ValueError("Artifact was built for a different profile")
-    required = set(artifact_file_names(p))
-    if set(info.get("files", {})) != required:
-        raise ValueError("Artifact file manifest is incomplete or unexpected")
-    for name, expected in info["files"].items():
-        if digest(artifact / name) != expected:
-            raise ValueError(f"Artifact checksum mismatch: {name}")
-    abi = compare_abi(symvers(artifact / "baseline.Module.symvers"),
-                      symvers(artifact / "Module.symvers"))
-    if not abi["compatible"] or info.get("abi_compatible") is not True:
-        raise ValueError("Module ABI is incompatible; cannot retain stock vendor modules")
-    if info.get("kernel_release") != p["kernel_release"]:
-        raise ValueError("Kernel release mismatch")
-    return info
 
 
 def check_vendor_modules(vendor: bytes, symbols: dict[str, str], p: dict) -> int:
@@ -74,6 +57,9 @@ def pack(stock_dir: Path, artifact: Path, output: Path, p: dict) -> dict:
         raise ValueError("Stock boot partition size mismatch")
     count = check_vendor_modules(vendor_path.read_bytes(), symvers(artifact / "Module.symvers"), p)
     kernel = (artifact / "Image.lz4").read_bytes()
+    kernel_sha256 = hashlib.sha256(kernel).hexdigest()
+    if kernel_sha256 != info["files"]["Image.lz4"]:
+        raise ValueError("Image.lz4 changed during packing")
     patched, avb_report = regenerate_footer(boot_path, replace_kernel(stock, kernel))
     new_kernel, new_ramdisk = boot_parts(patched)
     if new_kernel != kernel or new_ramdisk != boot_parts(stock)[1]:
@@ -83,12 +69,19 @@ def pack(stock_dir: Path, artifact: Path, output: Path, p: dict) -> dict:
     target = output / name
     target.write_bytes(patched)
     report = {"profile": p["id"], "firmware": p["firmware"], "output": name,
-              "sha256": digest(target), "stock_boot_sha256": p["stock_boot_sha256"],
+              "sha256": hashlib.sha256(patched).hexdigest(),
+              "stock_boot_sha256": p["stock_boot_sha256"],
+              "input_kernel_sha256": kernel_sha256,
+              "builder_revision": info.get("builder_revision"),
+              "builder_dirty": info.get("builder_dirty"),
               "stock_module_count_checked": count, "ramdisk_preserved": True,
               "vendor_boot_preserved": True, "original_avb_metadata_removed": True,
-              "hardware_tested": info.get("hardware_tested", False), **avb_report}
-    (output / "packing-report.json").write_text(json.dumps(report, indent=2) + "\n")
-    (output / "SHA256SUMS.txt").write_text(f"{report['sha256']}  {name}\n")
+              "hardware_tested": info["hardware_tested"], **avb_report}
+    report_path = output / "packing-report.json"
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    (output / "SHA256SUMS.txt").write_text(
+        f"{report['sha256']}  {name}\n{digest(report_path)}  {report_path.name}\n",
+        encoding="ascii")
     return report
 
 

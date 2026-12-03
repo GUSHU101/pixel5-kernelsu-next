@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from common import (ROOT, boot_parts, compare_abi, config_values, cpio_entries,
                     digest, module_versions, profile, replace_kernel, symvers)
 from pack_boot import check_artifact, pack
-from avb_boot import TEST_KEY, read_metadata, regenerate_footer, run_avb
+from avb_boot import TEST_KEY, read_metadata, regenerate_footer, run_avb, verify_vendor
 from susfs import sources as susfs_sources
 
 
@@ -133,6 +133,7 @@ class ModuleTests(unittest.TestCase):
             list(cpio_entries(cpio([("x.ko", b"one"), ("x.ko", b"two")])))
 
 
+@unittest.skipUnless(shutil.which("openssl"), "openssl is required for AVB tests")
 class AvbTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -197,6 +198,36 @@ class AvbTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "AVB add_hash_footer failed"):
             regenerate_footer(self.stock_path, intermediate)
 
+    def test_pack_checksums_include_the_image_and_its_provenance_report(self):
+        from artifact import verify_checksum_manifest
+        from test_baseline import cached_artifact
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            artifact = root / "kernel"
+            artifact.mkdir()
+            cached_artifact(artifact)
+            stock = root / "stock"
+            stock.mkdir()
+            boot = stock / "stock-boot.img"
+            boot.write_bytes(self.stock)
+            vendor = stock / "stock-vendor_boot.img"
+            vendor.write_bytes(b"vendor fixture")
+            p = profile()
+            p.update(stock_boot_sha256=digest(boot), stock_vendor_boot_sha256=digest(vendor),
+                     boot_partition_size=len(self.stock))
+            info_path = artifact / "build-info.json"
+            info = json.loads(info_path.read_text(encoding="utf-8"))
+            info["profile"] = p
+            info_path.write_text(json.dumps(info), encoding="utf-8")
+            output = root / "packed"
+            with patch("pack_boot.check_vendor_modules", return_value=1):
+                report = pack(stock, artifact, output, p)
+            verify_checksum_manifest(output, {report["output"], "packing-report.json"})
+            self.assertEqual(report["input_kernel_sha256"], digest(artifact / "Image.lz4"))
+            self.assertEqual(report["builder_revision"], info["builder_revision"])
+            self.assertTrue(report["avb_signature_verified"])
+
 
 class ProfileTests(unittest.TestCase):
     def test_susfs_source_corruption_is_rejected(self):
@@ -251,7 +282,9 @@ class ProfileTests(unittest.TestCase):
         p = profile()
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            files = {name: b"test" for name in ("Image.lz4", "kernel.config", "baseline.config", "System.map", "abi-report.json")}
+            abi = compare_abi({"x": "0x00000001"}, {"x": "0x00000002"})
+            files = {name: b"test" for name in ("Image.lz4", "kernel.config", "baseline.config", "System.map")}
+            files["abi-report.json"] = (json.dumps(abi) + "\n").encode()
             files.update({"Module.symvers": b"0x00000002 x vmlinux\n",
                           "baseline.Module.symvers": b"0x00000001 x vmlinux\n"})
             for name, data in files.items():
@@ -262,6 +295,24 @@ class ProfileTests(unittest.TestCase):
             (root / "build-info.json").write_text(json.dumps(info))
             with self.assertRaisesRegex(ValueError, "ABI"):
                 check_artifact(root, p)
+
+    def test_manager_33355_matches_pinned_kernel_contract(self):
+        p = profile()
+        lock = json.loads((ROOT / "sources/manager.lock.json").read_text())
+        self.assertEqual(lock["version_code"], 33355)
+        self.assertEqual(lock["uapi_version"], 5)
+        self.assertLessEqual(lock["minimum_kernel_version"], p["next_version"])
+        self.assertEqual(lock["kernel_compatibility"]["revision"], p["next_revision"])
+        self.assertEqual(lock["certificates"][0]["sha256"],
+                         "79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7")
+
+    def test_vendored_avb_dependency_corruption_is_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            damaged = Path(td) / "avbtool.py"
+            damaged.write_bytes((ROOT / "tools/vendor/avbtool.py").read_bytes() + b"\n# damaged\n")
+            with patch("avb_boot.AVBTOOL", damaged), self.assertRaisesRegex(
+                    ValueError, "checksum mismatch"):
+                verify_vendor()
 
     def test_packer_stops_before_output_for_wrong_stock(self):
         with tempfile.TemporaryDirectory() as td:

@@ -5,12 +5,16 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
-from common import (ROOT, PROFILE_ID, artifact_file_names, compare_abi,
-                    config_values, digest, profile, symvers)
+from artifact import check_artifact, check_kernel_config, stock_config
+from common import (ARTIFACT_SCHEMA_VERSION, BUILD_IDENTITY, ROOT, PROFILE_ID,
+                    artifact_file_names, compare_abi, digest, manager_lock,
+                    manager_metadata, profile, symvers)
+from sync_sources import verify_sources
 
 
 def run(args, cwd=None, env=None, log=None):
@@ -27,17 +31,36 @@ def run(args, cwd=None, env=None, log=None):
             raise subprocess.CalledProcessError(proc.returncode, args)
 
 
+def check_manager_contract(kbuild: str, uapi_header: str, settings: dict) -> None:
+    lock = manager_lock(settings)
+    certificate = lock["certificates"][0]
+    sizes = re.findall(r"(?m)^KSU_NEXT_MANAGER_SIZE\s*:=\s*(0x[0-9a-fA-F]+)[ \t]*$", kbuild)
+    hashes = re.findall(r"(?m)^KSU_NEXT_MANAGER_HASH\s*:=\s*([0-9a-f]{64})[ \t]*$", kbuild)
+    versions = re.findall(r"(?m)^#define[ \t]+KERNEL_SU_UAPI_VERSION[ \t]+([0-9]+)[ \t]*$",
+                          uapi_header)
+    if len(sizes) != 1 or int(sizes[0], 16) != certificate["size"] or hashes != [certificate["sha256"]]:
+        raise ValueError("KernelSU Next Kbuild certificate differs from the Manager lock")
+    if versions != [str(lock["uapi_version"])]:
+        raise ValueError("KernelSU Next source UAPI differs from the Manager lock")
+
+
 def integrate(kernel: Path, p: dict):
     next_root = kernel / "KernelSU-Next"
     next_root.mkdir()
     run(["git", "init", "--quiet", str(next_root)])
     run(["git", "-C", str(next_root), "remote", "add", "origin",
          "https://github.com/KernelSU-Next/KernelSU-Next.git"])
-    run(["git", "-C", str(next_root), "fetch", "--depth=1", "origin", p["next_revision"]])
+    run(["git", "-C", str(next_root), "fetch", "--depth=1", "--no-tags",
+         "origin", p["next_revision"]])
     run(["git", "-C", str(next_root), "checkout", "--quiet", "--detach", "FETCH_HEAD"])
+    actual = subprocess.check_output(
+        ["git", "-C", str(next_root), "rev-parse", "HEAD"], text=True).strip()
+    if actual != p["next_revision"]:
+        raise ValueError("Fetched KernelSU Next revision does not match the profile")
     # Pin version metadata rather than allowing upstream Kbuild to fetch history.
     kbuild = next_root / "kernel/Kbuild"
-    text = kbuild.read_text()
+    text = kbuild.read_text(encoding="utf-8")
+    check_manager_contract(text, (next_root / "uapi/supercall.h").read_text(encoding="utf-8"), p)
     old = "$(shell cd $(GIT_ROOT) && [ -f .git/shallow ] && $(LPATH) git fetch --unshallow 2>/dev/null || true)"
     if text.count(old) != 1:
         raise ValueError("Unexpected Next Kbuild; version hook needs review")
@@ -60,18 +83,25 @@ def integrate(kernel: Path, p: dict):
 def build(workspace: Path, output: Path, p: dict, jobs: int, baseline_artifact: Path | None = None):
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise ValueError("Kernel compilation requires Linux x86_64; use GitHub Actions")
+    env = os.environ.copy()
+    for name in ("KSU_NEXT_MANAGER_SIZE", "KSU_NEXT_MANAGER_HASH"):
+        if name in env:
+            raise ValueError(f"{name} overrides the pinned official Manager certificate")
+    baseline_source = {"kind": "fresh-build"}
+    if baseline_artifact is not None:
+        from baseline import validate
+        baseline_source = validate(baseline_artifact, p)
+    sources = workspace / "sources"
+    kernel = sources / "private/msm-google"
+    verify_sources(sources, p)
+    git = ["git", "-C", str(ROOT)]
+    builder_revision = subprocess.check_output(git + ["rev-parse", "HEAD"], text=True).strip()
+    builder_dirty = bool(subprocess.check_output(
+        git + ["status", "--porcelain", "--untracked-files=normal"]).strip())
     output.mkdir(parents=True, exist_ok=False)
     if "susfs" in p:
         from susfs import build_tool
         build_tool(p, output, run)
-    sources = workspace / "sources"
-    kernel = sources / "private/msm-google"
-    lock = json.loads((ROOT / p["source_lock"]).read_text())
-    for item in lock["projects"]:
-        actual = subprocess.check_output(["git", "-C", str(sources / item["path"]),
-                                          "rev-parse", "HEAD"], text=True).strip()
-        if actual != item["revision"]:
-            raise ValueError(f"Wrong source revision: {item['path']}")
     shutil.copyfile(ROOT / p["config"], kernel / "arch/arm64/configs/pixel5_ci_defconfig")
     (kernel / ".scmversion").write_text(p["scmversion"] + "\n")
     (sources / "pixel5-ci.config").write_text('''KERNEL_DIR=private/msm-google
@@ -90,26 +120,26 @@ UNSTRIPPED_MODULES=""
 MAKE_GOALS="Image.lz4 modules"
 FILES="arch/arm64/boot/Image.lz4 vmlinux System.map .config Module.symvers"
 ''')
-    env = os.environ.copy()
     env.update(BUILD_CONFIG="pixel5-ci.config", OUT_DIR=str(workspace / "out"),
-               DIST_DIR=str(workspace / "dist"), SKIP_MRPROPER="1")
+               DIST_DIR=str(workspace / "dist"), SKIP_MRPROPER="1",
+               SOURCE_DATE_EPOCH=str(BUILD_IDENTITY["source_date_epoch"]),
+               KBUILD_BUILD_TIMESTAMP=BUILD_IDENTITY["timestamp"],
+               KBUILD_BUILD_USER=BUILD_IDENTITY["user"],
+               KBUILD_BUILD_HOST=BUILD_IDENTITY["host"],
+               KBUILD_BUILD_VERSION=str(BUILD_IDENTITY["version"]))
     command = ["bash", "build/build.sh", f"-j{jobs}"]
     dist = workspace / "dist"
     baseline = output / "baseline.Module.symvers"
-    baseline_source = {"kind": "fresh-build"}
     if baseline_artifact is None:
         run(command, sources, env, output / "baseline-build.log")
-        stock_config = config_values(dist / ".config")
         shutil.copyfile(dist / "Module.symvers", baseline)
         shutil.copyfile(dist / ".config", output / "baseline.config")
     else:
-        from baseline import validate
-        baseline_source = validate(baseline_artifact, p)
         print("Using checksum-verified stock baseline with identical sources and config", flush=True)
         shutil.copyfile(baseline_artifact / "baseline.Module.symvers", baseline)
         shutil.copyfile(baseline_artifact / "baseline.config", output / "baseline.config")
-        stock_config = config_values(output / "baseline.config")
         (output / "baseline-source.json").write_text(json.dumps(baseline_source, indent=2) + "\n")
+    stock = stock_config(output / "baseline.config", p)
     integrate(kernel, p)
     with (kernel / "arch/arm64/configs/pixel5_ci_defconfig").open("a") as stream:
         stream.write("\nCONFIG_KSU=y\nCONFIG_KSU_MANUAL_HOOK=y\n# CONFIG_KSU_KPROBES_HOOK is not set\n# CONFIG_KSU_SYSCALL_TABLE_HOOK is not set\n")
@@ -119,22 +149,7 @@ FILES="arch/arm64/boot/Image.lz4 vmlinux System.map .config Module.symvers"
     run(command + [f"KSU_VERSION_OVERRIDE={p['next_version']}",
                    f"KSU_VERSION_TAG_OVERRIDE={p['next_version_tag']}"],
         sources, env, output / "next-build.log")
-    actual_config = config_values(dist / ".config")
-    if actual_config.get("CONFIG_KSU") != "y" or actual_config.get("CONFIG_KSU_MANUAL_HOOK") != "y":
-        raise ValueError("Next did not remain built-in with manual hooks")
-    if "susfs" in p:
-        from susfs import config
-        expected_susfs = config_values(ROOT / p["susfs"]["config"])
-        if any(actual_config.get(key, "n") != value for key, value in expected_susfs.items()):
-            raise ValueError("SUSFS features differ from the pinned profile")
-    drift = {key: [value, actual_config.get(key)] for key, value in stock_config.items()
-             if not key.startswith("CONFIG_KSU") and key != "CONFIG_UNUSED_KSYMS_WHITELIST"
-             and actual_config.get(key) != value}
-    if drift:
-        raise ValueError(f"Stock config changed unexpectedly: {drift}")
-    for key in ("CONFIG_CFI_CLANG", "CONFIG_MODVERSIONS", "CONFIG_LTO_CLANG"):
-        if actual_config.get(key) != "y":
-            raise ValueError(f"Stock safety/ABI config was lost: {key}")
+    check_kernel_config(dist / ".config", stock, p)
     shutil.copyfile(dist / "Image.lz4", output / "Image.lz4")
     shutil.copyfile(dist / "Module.symvers", output / "Module.symvers")
     shutil.copyfile(dist / ".config", output / "kernel.config")
@@ -145,17 +160,21 @@ FILES="arch/arm64/boot/Image.lz4 vmlinux System.map .config Module.symvers"
     release = (workspace / "out/private/msm-google/include/config/kernel.release").read_text().strip()
     if release != p["kernel_release"]:
         raise ValueError(f"Kernel release differs from stock modules: {release}")
-    metadata = {"schema_version": 1, "profile": p, "kernel_release": release,
+    shutil.copyfile(ROOT / p["source_lock"], output / "source-lock.json")
+    metadata = {"schema_version": ARTIFACT_SCHEMA_VERSION, "profile": p,
+                "kernel_release": release,
                 "baseline_source": baseline_source,
-                "builder_revision": subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip(),
+                "builder_revision": builder_revision, "builder_dirty": builder_dirty,
                 "abi_compatible": abi["compatible"], "hardware_tested": False,
+                "reproducible_build": BUILD_IDENTITY,
+                "manager_compatibility": manager_metadata(p),
                 "files": {name: digest(output / name) for name in artifact_file_names(p)}}
     (output / "build-info.json").write_text(json.dumps(metadata, indent=2) + "\n")
-    shutil.copyfile(ROOT / p["source_lock"], output / "source-lock.json")
     checksum = "".join(f"{digest(f)}  {f.name}\n" for f in sorted(output.iterdir()) if f.is_file())
     (output / "SHA256SUMS.txt").write_text(checksum)
     if not abi["compatible"]:
         raise ValueError("Module ABI changed. Artifacts are diagnostic only; local boot packing is blocked.")
+    check_artifact(output, p)
 
 
 if __name__ == "__main__":
@@ -166,5 +185,8 @@ if __name__ == "__main__":
     parser.add_argument("--baseline-artifact", type=Path)
     parser.add_argument("--jobs", type=int, choices=range(1, 9), default=2)
     args = parser.parse_args()
-    build(args.workspace.resolve(), args.output.resolve(), profile(args.profile), args.jobs,
-          args.baseline_artifact.resolve() if args.baseline_artifact else None)
+    try:
+        build(args.workspace.resolve(), args.output.resolve(), profile(args.profile), args.jobs,
+              args.baseline_artifact.resolve() if args.baseline_artifact else None)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"Build stopped: {error}\n")

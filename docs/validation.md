@@ -2,6 +2,10 @@
 
 Target: Pixel 5 redfin, stock Android 14 UP1A.231105.001.B2.
 
+## Current Manager compatibility
+
+Official KernelSU Next v3.4.2 Manager 33355 is statically compatible with the pinned kernel: both use UAPI 5, the kernel version is 33306 (above the Manager minimum 33188), and the APK signing certificate matches the kernel's compiled allowlist. The official APK, embedded arm64 `ksud`, release commit, size and hashes are locked in `sources/manager.lock.json` and independently checked by `tools/verify_manager.py`. See [the full 33355 record](manager-33355.md). This newer Manager has not yet completed the physical Pixel 5 regression below; the on-device results in this document used Manager 33323.
+
 | Check | Status |
 | --- | --- |
 | Factory boot and vendor_boot hashes/fingerprint | Checked against the supplied stock images |
@@ -51,7 +55,7 @@ Running Next config SHA-256 (exact byte match with the artifact):
 
 The release string intentionally matches stock, so `uname -r` alone cannot establish that Next is running. The config comparison supplies separate evidence. Root privileges were separately verified with `adb shell su -c id` after Manager compatibility was corrected and Shell was authorized.
 
-The initial release Manager 33294 used UAPI 4 and displayed a version-too-old warning for this UAPI 5 kernel. Updating to the official signed [Manager CI artifact](https://github.com/KernelSU-Next/KernelSU-Next/actions/runs/37513294225) (33323, UAPI 5) removed that warning and enabled the Superuser page. Its archive SHA-256 and APK certificate were checked before installation. The exact provenance is recorded in `sources/manager.lock.json`.
+The initial release Manager 33294 used UAPI 4 and displayed a version-too-old warning for this UAPI 5 kernel. Updating to the official signed [Manager CI artifact](https://github.com/KernelSU-Next/KernelSU-Next/actions/runs/37513294225) (33323, UAPI 5) removed that warning and enabled the Superuser page. That is the historical Manager used for the physical validation below; the current release lock now targets official Manager 33355.
 
 Verified root command output on 2026-10-08:
 

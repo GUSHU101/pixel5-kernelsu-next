@@ -1,5 +1,6 @@
 """Ensure version-matched setup modules remain mountless and fail closed."""
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -8,22 +9,31 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from common import ROOT, artifact_file_names, digest, profile
+from common import ROOT, artifact_file_names, compare_abi, digest, profile
 from package_susfs import package
 
 
 def artifact(directory, p, corrupt_lock=False):
-    for name in artifact_file_names(p):
+    for name in artifact_file_names(p, 1):
         (directory / name).write_bytes(b"fixture")
+    (directory / "Image.lz4").write_bytes(b"\x04\x22\x4d\x18fixture")
     for name in ("Module.symvers", "baseline.Module.symvers"):
         (directory / name).write_text("0x00000001 fixture vmlinux\n")
+    (directory / "baseline.config").write_text((ROOT / p["config"]).read_text())
+    (directory / "kernel.config").write_text(
+        (ROOT / p["config"]).read_text()
+        + "\nCONFIG_KSU=y\nCONFIG_KSU_MANUAL_HOOK=y\n"
+        + (ROOT / p["susfs"]["config"]).read_text())
+    (directory / "abi-report.json").write_text(json.dumps(compare_abi(
+        {"fixture": "0x00000001"}, {"fixture": "0x00000001"})))
+    (directory / "source-lock.json").write_bytes((ROOT / p["source_lock"]).read_bytes())
     lock = json.loads((ROOT / p["susfs"]["source_lock"]).read_text())
     if corrupt_lock:
         lock["revision"] = "0" * 40
     (directory / "susfs-source-lock.json").write_text(json.dumps(lock))
     info = {"schema_version": 1, "profile": p, "kernel_release": p["kernel_release"],
-            "abi_compatible": True, "files": {name: digest(directory / name)
-                                              for name in artifact_file_names(p)}}
+            "abi_compatible": True, "hardware_tested": False,
+            "files": {name: digest(directory / name) for name in artifact_file_names(p, 1)}}
     (directory / "build-info.json").write_text(json.dumps(info))
 
 
@@ -50,7 +60,8 @@ class ModulePackageTests(unittest.TestCase):
                 self.assertFalse(any(name.split("/")[0] in ("system", "vendor", "product", "system_ext")
                                      for name in archive.namelist()))
                 for name in ("customize.sh", "post-fs-data.sh"):
-                    subprocess.run(["sh", "-n"], input=archive.read(name), check=True)
+                    if shutil.which("sh"):
+                        subprocess.run(["sh", "-n"], input=archive.read(name), check=True)
                 self.assertIn(b"show version", archive.read("customize.sh"))
 
 

@@ -2,21 +2,43 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import shutil
 import subprocess
 import sys
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 
-from common import boot_parts
-from vendor import avbtool
+from common import boot_parts, text_digest
 
 VENDOR = Path(__file__).resolve().parent / "vendor"
 AVBTOOL = VENDOR / "avbtool.py"
 TEST_KEY = VENDOR / "testkey_rsa2048.pem"
+AVBTOOL_SHA256 = "8b7afa9aad7326d2528903a87eb9e5a37ae22bf20b24a71037552ac0cb30ad98"
+TEST_KEY_SHA256 = "f1d5765a2bdfb92fb08aee021107c7ac1a7a3f590dafd853771c85375ef0fbd7"
+
+
+def verify_vendor() -> None:
+    for path, expected in ((AVBTOOL, AVBTOOL_SHA256), (TEST_KEY, TEST_KEY_SHA256)):
+        if text_digest(path) != expected:
+            raise ValueError(f"Vendored AVB dependency checksum mismatch: {path.name}")
+
+
+@lru_cache(maxsize=1)
+def load_avbtool():
+    """Verify the vendored script before importing any of its code."""
+    verify_vendor()
+    spec = importlib.util.spec_from_file_location("pixel5_vendored_avbtool", AVBTOOL)
+    if spec is None or spec.loader is None:
+        raise ValueError("Unable to load the vendored AVB tool")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def run_avb(*arguments: str) -> str:
+    verify_vendor()
     result = subprocess.run([sys.executable, str(AVBTOOL), *arguments],
                             text=True, capture_output=True)
     if result.returncode:
@@ -26,6 +48,7 @@ def run_avb(*arguments: str) -> str:
 
 def read_metadata(path: Path) -> dict:
     """Read stock metadata without opening the user's image for writing."""
+    avbtool = load_avbtool()
     image = avbtool.ImageHandler(str(path), read_only=True)
     try:
         footer, header, descriptors, size = avbtool.Avb()._parse_image(image)
