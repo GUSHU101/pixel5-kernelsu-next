@@ -12,12 +12,12 @@
 | 系統 | Google 原廠 Android 14 |
 | 韌體 | `UP1A.231105.001.B2` |
 | 核心 | `4.19.278-g7b0944645172-ab10812814` |
-| KernelSU Next | `v3.4.0-legacy-pixel5` · 33306 · UAPI 5 |
+| KernelSU Next | `v3.4.0-legacy-pixel5` · 33314 · UAPI 5 |
 | 管理器 | UAPI 5 · [官方版本目錄](sources/manager.lock.json) |
 | 整合方式 | Built-in、manual hooks；保留原廠 CFI/LTO/MODVERSIONS |
-| 選用 SUSFS | v1.5.5 NON-GKI／kernel-4.19；實驗 profile，已在一部裝置驗證開機與基本隱藏（[紀錄](docs/susfs-validation.md)） |
+| 選用 SUSFS | v1.5.5 NON-GKI／kernel-4.19，實驗 profile（[33306 真機紀錄](docs/susfs-validation.md)） |
 | Bootloader | 已解鎖 |
-| 驗證狀態 | 已在一部裝置驗證開機與 ADB root，完整硬體測試待完成（[紀錄](docs/validation.md)） |
+| 驗證狀態 | 33314 的開機與 root 測試待完成（[33306 真機紀錄](docs/validation.md)） |
 
 管理器目錄列出預設版本與可選版本。CI 會驗證所有列出的 APK 和 ARM64 介面。核心編譯前會離線檢查所選版本，打包時會驗證所選的 APK。[管理器相容性紀錄](docs/manager-33355.md) 說明目前的真機驗證範圍。
 

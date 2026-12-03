@@ -4,7 +4,9 @@ Target: Pixel 5 redfin, stock Android 14 UP1A.231105.001.B2.
 
 ## Current Manager compatibility
 
-Official KernelSU Next v3.4.2 Manager 33355 is statically compatible with the pinned kernel: both use UAPI 5, the kernel version is 33306 (above the Manager minimum 33188), and the APK signing certificate matches the kernel's compiled allowlist. The official APK, embedded arm64 `ksud`, release commit, size and hashes are locked in `sources/manager.lock.json` and independently checked by `tools/verify_manager.py`. See [the full 33355 record](manager-33355.md). This newer Manager has not yet completed the physical Pixel 5 regression below; the on-device results in this document used Manager 33323.
+The current profiles pin KernelSU Next 33314 at [upstream commit `465490a`](https://github.com/KernelSU-Next/KernelSU-Next/commit/465490a26667ba4cf00b3be975a7e28e53978829). Manager 33355 and kernel 33314 use UAPI 5, and 33314 exceeds the Manager's minimum of 33188. The verifier checks the APK and its signer against the locked official release. See [the Manager compatibility record](manager-33355.md). The 33314 build still needs physical Pixel 5 testing.
+
+## Historical device validation with kernel 33306 and Manager 33323
 
 | Check | Status |
 | --- | --- |

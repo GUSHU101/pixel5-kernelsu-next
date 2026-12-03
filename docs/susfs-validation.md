@@ -1,5 +1,7 @@
 # SUSFS validation
 
+This device record applies to kernel 33306. The updated kernel 33314 SUSFS profile still needs Pixel 5 testing.
+
 Tested on one Pixel 5 (`redfin`), Google stock Android 14
 `UP1A.231105.001.B2`, on 2026-10-09.
 

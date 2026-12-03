@@ -65,6 +65,27 @@ class BaselineTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "kernel_revision"):
                 validate(root, target)
 
+    def test_older_next_can_supply_stock_baseline_but_cannot_be_packed(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cached_artifact(root)
+            metadata = root / "build-info.json"
+            info = json.loads(metadata.read_text(encoding="utf-8"))
+            info["profile"].update(next_revision="b" * 40, next_version=33306,
+                                   next_version_tag="older-next")
+            metadata.write_text(json.dumps(info), encoding="utf-8")
+            write_checksums(root)
+            self.assertEqual(validate(root, profile(), "a" * 40)["kind"], "validated-artifact")
+            with self.assertRaisesRegex(ValueError, "builder revision"):
+                validate(root, profile(), "b" * 40)
+            with self.assertRaisesRegex(ValueError, "different profile"):
+                verify_release(root, profile(), "a" * 40)
+            info["profile"]["stock_boot_sha256"] = "0" * 64
+            metadata.write_text(json.dumps(info), encoding="utf-8")
+            write_checksums(root)
+            with self.assertRaisesRegex(ValueError, "different profile"):
+                validate(root, profile(), "a" * 40)
+
     def test_baseline_with_root_enabled_is_rejected(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

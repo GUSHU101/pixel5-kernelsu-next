@@ -1,6 +1,6 @@
 # Manager 33355 compatibility record
 
-Target kernel: Pixel 5 `redfin`, KernelSU Next 33306, UAPI 5, built from commit `8869bd768d6650198810f2395c2762fabefc8557`.
+Target kernel: Pixel 5 `redfin`, KernelSU Next 33314, UAPI 5, pinned to [upstream commit `465490a`](https://github.com/KernelSU-Next/KernelSU-Next/commit/465490a26667ba4cf00b3be975a7e28e53978829).
 
 ## Result
 
@@ -9,11 +9,11 @@ Official KernelSU Next Manager v3.4.2 / 33355 is statically compatible with this
 | Contract | Manager 33355 | Pinned kernel | Result |
 | --- | --- | --- | --- |
 | UAPI | 5 | 5 | Match |
-| Minimum kernel version | 33188 | 33306 | Pass |
+| Minimum kernel version | 33188 | 33314 | Pass |
 | Package | `com.rifsxd.ksunext` | Expected official package | Match |
 | Signing certificate SHA-256 | `79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7` | Same hash compiled by upstream KernelSU Next Kbuild | Match |
 
-The kernel commit remains pinned because it has already passed the Pixel 5 compile, ABI, boot and root checks. Manager 33355 does not require a kernel commit upgrade: its published source still uses UAPI 5 and accepts kernels from version 33188. Changing the legacy 4.19 integration merely to match the Manager's version number would invalidate the existing patches and hardware evidence without improving the compatibility contract.
+The selected legacy commit adds SELinux policy locking fixes. Its history also includes the ADB-only Shell SU feature used by Manager 33355. The earlier physical boot and root checks apply to KernelSU Next 33306 with Manager 33323.
 
 ## Official APK lock
 
@@ -47,13 +47,13 @@ The historical 33323 artifact remains a separate recovery reference. Its upstrea
 
 ## ARM64 source ABI
 
-CI compares ioctl values and record layouts compiled from the pinned kernel and Manager source headers. Both 33333 and 33355 match the kernel for 26 ioctl definitions and 27 struct layouts. The 33355 headers declare an optional ADB-only Shell SU feature ID absent from the pinned kernel. The ABI check records that difference separately from mismatches in shared interfaces.
+CI compares ARM64 ioctl values, record layouts and shared feature IDs between the pinned kernel and both Manager versions. Manager 33355 and kernel 33314 both declare the ADB-only Shell SU feature ID. The CI report records optional features and shared interface mismatches separately.
 
 ## On-device regression still required
 
 Static verification does not prove runtime behavior. After updating the APK with Android's normal package installer, verify all of the following before treating 33355 as hardware-validated:
 
-1. Manager shows `Working`, kernel `33306-5`, and `Manual hooks`.
+1. Manager shows `Working`, kernel `33314-5`, and `Manual hooks`.
 2. The existing Superuser allowlist is present and Shell authorization works.
 3. `adb shell su -c id` returns UID 0 while SELinux remains Enforcing.
 4. Installed modules load, post-fs-data/service scripts finish, and a normal reboot completes.
@@ -61,4 +61,4 @@ Static verification does not prove runtime behavior. After updating the APK with
 
 For each Manager version, record the exact APK and boot SHA-256, active slot, authorization and revocation results, App Profile changes, and module behavior across reboot. Record cellular, Wi-Fi, Bluetooth, camera, audio and touch results individually.
 
-The earlier physical validation used Manager 33323. Until the checklist above is recorded for 33355, documentation must describe 33355 as statically compatible rather than device-verified.
+Record these results against the exact kernel build and Manager APK before reporting device compatibility.

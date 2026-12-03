@@ -12,13 +12,13 @@
 | 系统 | Google 原厂 Android 14 |
 | 固件 | `UP1A.231105.001.B2` |
 | 内核 | `4.19.278-g7b0944645172-ab10812814` |
-| KernelSU Next | `v3.4.0-legacy-pixel5` · 33306 · UAPI 5 |
+| KernelSU Next | `v3.4.0-legacy-pixel5` · 33314 · UAPI 5 |
 | Manager | [兼容版本目录](sources/manager.lock.json) · UAPI 5 |
 | 集成方式 | 内置、manual hooks；保留原厂 CFI/LTO/MODVERSIONS |
 | 可选 SUSFS | v1.5.5 NON-GKI / kernel-4.19 实验 profile |
 | Bootloader | 必须已解锁 |
 
-Manager 33355 的最低内核版本是 33188；本项目内核版本为 33306，双方 UAPI 都是 5。官方 APK 的完整 SHA-256、arm64 `ksud`、签名证书、发布 commit 和文件大小都已锁定并校验，详见 [33355 兼容性记录](docs/manager-33355.md)。目前完成的是静态兼容验证，升级 Manager 后仍应进行真机回归。
+本项目采用 KernelSU Next 上游 `465490a`，版本为 `33314`，包含旧版内核 SELinux 写锁修复。Manager 33355 的最低内核版本是 `33188`，双方 UAPI 都是 `5`。官方 APK、arm64 `ksud` 和签名证书按锁定值校验。`33314` 的真机开机、root 和模块回归仍待验证。见 [管理器兼容性记录](docs/manager-33355.md)。
 
 仅支持表中的设备和原厂固件。不要把产物用于其他机型、其他固件或锁定的 bootloader。
 
@@ -32,7 +32,7 @@ Manager 33355 的最低内核版本是 33188；本项目内核版本为 33306，
 
 失败的构建会将已有的日志和报告另存为 `pixel5-diagnostics-…`。下载构建产物后，可运行 `python tools/artifact.py --artifact-dir <目录> --profile <配置名>` 检查完整性。
 
-`baseline_run_id` 留空时会重新构建原厂基准。也可以填写本 Fork 中较早的成功标准 profile run；工作流会先核验 run 类型、源码锁、校验和、原厂配置和 ABI，不能用它绕过基准检查。
+`baseline_run_id` 留空时会重新构建原厂基准。升级 KernelSU Next 时也可以使用本 Fork 中较早且成功的标准 profile run 提供原厂基准。工作流会核验 run 类型、源码锁、校验和和原厂配置，再逐项比对新内核的原厂导出符号 CRC。
 
 ## 自动打包 boot
 

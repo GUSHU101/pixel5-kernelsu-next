@@ -84,8 +84,8 @@ jobs:
           test "$ARTIFACT_COUNT" = 1
           gh run download "$BASELINE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name "$BASELINE_NAME" --dir "$RUNNER_TEMP/pixel5-baseline"
-          python3 tools/artifact.py --artifact-dir "$RUNNER_TEMP/pixel5-baseline" \
-            --expected-builder "$BUILDER_SHA"
+          python3 tools/baseline.py --profile "$BUILD_PROFILE" \
+            --artifact-dir "$RUNNER_TEMP/pixel5-baseline" --expected-builder "$BUILDER_SHA"
       - name: Prepare disposable hosted runner
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
