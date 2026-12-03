@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 
 from artifact import verify_release
-from common import (PROFILE_ID, boot_parts, cpio_entries, digest, module_versions,
+from common import (PROFILE_ID, STOCK_VENDOR_MODULE_COUNT, boot_parts, cpio_entries, digest, module_versions,
                     profile, replace_kernel, symvers)
 from avb_boot import regenerate_footer
 
@@ -39,8 +39,8 @@ def check_vendor_modules(vendor: bytes, symbols: dict[str, str], p: dict) -> int
             if symbols.get(symbol) != expected:
                 mismatches.append({"module": name, "symbol": symbol,
                                    "stock_crc": expected, "built_crc": symbols.get(symbol)})
-    if not count:
-        raise ValueError("No stock modules found; ABI check cannot be skipped")
+    if count != STOCK_VENDOR_MODULE_COUNT:
+        raise ValueError(f"Expected {STOCK_VENDOR_MODULE_COUNT} stock modules, found {count}")
     if mismatches:
         raise ValueError(f"Stock module CRC mismatches ({len(mismatches)}): {mismatches[:12]}")
     return count
@@ -71,6 +71,7 @@ def pack(stock_dir: Path, artifact: Path, output: Path, p: dict) -> dict:
     report = {"profile": p["id"], "firmware": p["firmware"], "output": name,
               "sha256": hashlib.sha256(patched).hexdigest(),
               "stock_boot_sha256": p["stock_boot_sha256"],
+              "stock_vendor_boot_sha256": p["stock_vendor_boot_sha256"],
               "input_kernel_sha256": kernel_sha256,
               "builder_revision": info.get("builder_revision"),
               "builder_dirty": info.get("builder_dirty"),

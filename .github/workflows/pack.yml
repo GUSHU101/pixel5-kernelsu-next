@@ -63,7 +63,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y lz4 openssl curl
+          sudo apt-get install -y lz4 openssl curl linux-libc-dev-arm64-cross
 
       - name: Test tooling
         run: |
@@ -121,6 +121,11 @@ jobs:
             --build-tools "$sdk_tools" --report manager-verification.json \
             --version-code "$MANAGER_VERSION"
 
+      - name: Compile the matching Manager and kernel ARM64 interfaces
+        run: |
+          python3 tools/verify_uapi.py --profile "$PROFILE" \
+            --system-include /usr/aarch64-linux-gnu/include --report manager-uapi.json
+
       - name: Download official factory image
         run: |
           FACTORY_URL=$(python3 tools/factory.py --profile "$PROFILE" --url)
@@ -142,15 +147,30 @@ jobs:
             --artifact-dir kernel-artifact \
             --output-dir packed
 
-      - name: Prepare recovery files
+      - name: Prepare recovery files and workflow provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           cp stock/stock-boot.img packed/
           cp kernel-artifact/build-info.json packed/
           cp kernel-artifact/abi-report.json packed/
-          cp manager-verification.json packed/
+          cp manager-verification.json manager-uapi.json packed/
           if [[ "$PROFILE" == *-susfs ]]; then
             cp kernel-artifact/pixel5-susfs-module-v1.5.5.zip packed/
           fi
+
+          run_record() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1" --jq \
+              '{repository: .repository.full_name, workflow: .path, revision: .head_sha, run_id: .id, run_attempt: .run_attempt}'
+          }
+          pack=$(run_record "$GITHUB_RUN_ID")
+          build=$pack
+          if [[ -n "$BUILD_RUN_ID" ]]; then
+            build=$(run_record "$BUILD_RUN_ID")
+          fi
+          jq -n --argjson build "$build" --argjson pack "$pack" \
+            '{build: $build, pack: $pack}' > packed/provenance.json
 
           printf '%s\n' \
             'Device: Pixel 5 redfin' \
@@ -170,6 +190,11 @@ jobs:
           fi
           sha256sum -- "${files[@]}" > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
+
+      - name: Verify the full boot bundle before uploading
+        run: |
+          python3 tools/verify_packed.py --directory packed --profile "$PROFILE" \
+            --expected-packer "$GITHUB_SHA" --expected-run-id "$GITHUB_RUN_ID"
 
       - name: Upload packed boot image
         id: upload

@@ -9,6 +9,8 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE_ID = "redfin-up1a-231105-001-b2"
+STOCK_VENDOR_MODULE_COUNT = 218
+STOCK_EXPORT_COUNT = 9115
 ARTIFACT_SCHEMA_VERSION = 2
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}")

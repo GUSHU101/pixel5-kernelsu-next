@@ -48,6 +48,7 @@ jobs:
       BUILD_PROFILE: ${{ inputs.profile }}
       BASELINE_RUN_ID: ${{ inputs.baseline_run_id }}
       MANAGER_VERSION: ${{ inputs.manager_version }}
+      PIXEL5_BUILD_PACKAGES: bc bison flex git libssl-dev libelf-dev libtinfo5 lz4 cpio rsync kmod make build-essential zlib1g-dev gcc-aarch64-linux-gnu
     steps:
       - name: Check out project
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -90,7 +91,8 @@ jobs:
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
           sudo apt-get update
-          sudo apt-get install -y bc bison flex git libssl-dev libelf-dev libtinfo5 lz4 cpio rsync kmod make build-essential zlib1g-dev gcc-aarch64-linux-gnu
+          read -ra packages <<< "$PIXEL5_BUILD_PACKAGES"
+          sudo apt-get install -y "${packages[@]}"
           df -h .
       - name: Fetch pinned Google sources
         run: |

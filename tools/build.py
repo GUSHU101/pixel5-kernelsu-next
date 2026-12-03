@@ -43,6 +43,19 @@ def check_manager_contract(kbuild: str, uapi_header: str) -> None:
         raise ValueError("KernelSU Next source UAPI differs from the Manager lock")
 
 
+def build_environment(sources: Path, jobs: int) -> dict:
+    clang = sources / "prebuilts-master/clang/host/linux-x86/clang-r416183b/bin/clang"
+    compiler = subprocess.check_output([str(clang), "--version"], encoding="utf-8").splitlines()[0]
+    packages = os.environ.get("PIXEL5_BUILD_PACKAGES", "").split()
+    versions = subprocess.check_output(
+        ["dpkg-query", "-W", "-f=${Package}=${Version}\\n", *packages],
+        encoding="utf-8").splitlines() if packages else []
+    return {"clang": compiler, "system": platform.freedesktop_os_release()["PRETTY_NAME"],
+            "runner_image": os.environ.get("ImageOS"), "runner_version": os.environ.get("ImageVersion"),
+            "python": platform.python_version(), "jobs": jobs,
+            "dependencies": dict(item.split("=", 1) for item in sorted(versions))}
+
+
 def integrate(kernel: Path, p: dict):
     next_root = kernel / "KernelSU-Next"
     next_root.mkdir()
@@ -98,6 +111,7 @@ def build(workspace: Path, output: Path, p: dict, jobs: int, baseline_artifact: 
         if path.exists() or path.is_symlink():
             raise ValueError(f"Build workspace already contains {path.name}; use a fresh workspace")
     verify_sources(sources, p)
+    environment = build_environment(sources, jobs)
     git = ["git", "-C", str(ROOT)]
     builder_revision = subprocess.check_output(git + ["rev-parse", "HEAD"], text=True).strip()
     builder_dirty = bool(subprocess.check_output(
@@ -171,6 +185,7 @@ FILES="arch/arm64/boot/Image.lz4 vmlinux System.map .config Module.symvers"
                 "builder_revision": builder_revision, "builder_dirty": builder_dirty,
                 "abi_compatible": abi["compatible"], "hardware_tested": False,
                 "reproducible_build": BUILD_IDENTITY,
+                "build_environment": environment,
                 "kernel_build_manager_reference": manager_metadata(p),
                 "files": {name: digest(output / name) for name in artifact_file_names(p)}}
     (output / "build-info.json").write_text(json.dumps(metadata, indent=2) + "\n")
