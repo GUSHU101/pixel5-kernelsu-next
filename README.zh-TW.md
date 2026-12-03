@@ -37,7 +37,7 @@
 
 SUSFS 產物另含 `ksu_susfs_arm64`、來源 lock 與 `pixel5-susfs-module-v1.5.5.zip`。先啟動相符的 SUSFS 核心，再安裝此免掛載模組。此 profile 停用 SUS_SU 與自動 overlayfs 偽裝；不能保證所有 App 都接受 root 或已解鎖裝置。
 
-若要由 Actions 直接建立可測試的 boot 套件，執行 **Pack Pixel 5 Boot Image**，填入成功的 build run ID，並選擇相同 profile。標準與 SUSFS profile 都支援；工作流程會先驗證 run、產物雜湊、原廠模組 CRC、factory image 雜湊與重新產生的 AVB footer。
+啟動建置時勾選 `pack_boot`，即可在同一次 Actions run 完成編譯、打包與驗證。若打包失敗，可用 **Re-run failed jobs** 重試。若已有成功的建置，執行 **Pack Pixel 5 Boot Image**，填入 build run ID 並選擇相同 profile。打包工作會驗證建置 commit、產物雜湊、原廠模組 CRC、factory image 雜湊與重新產生的 AVB footer。
 
 安裝前可在本機驗證下載的 Manager APK：
 

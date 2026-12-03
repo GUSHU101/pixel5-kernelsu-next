@@ -36,7 +36,9 @@ Manager 33355 的最低内核版本是 33188；本项目内核版本为 33306，
 
 ## 自动打包 boot
 
-运行 **Pack Pixel 5 Boot Image**，填写成功的 build run ID，并选择与构建完全相同的 profile。工作流会：
+在 **Build Pixel 5 KernelSU Next** 勾选 `pack_boot`，GitHub 会在同一次运行里完成编译、ABI 校验和 boot 打包。运行结束后，在 **Summary** 查看校验结果，从 **Artifacts** 下载输出。打包作业失败时，可以在 GitHub 选择 **Re-run failed jobs** 重试。
+
+如果已经有成功的构建，单独运行 **Pack Pixel 5 Boot Image**，填写 build run ID，并选择同一个 profile。两种方式都使用 GitHub 的 Ubuntu runner，可以从 Windows 浏览器操作。打包工作流会：
 
 - 验证 build run 身份和产物清单；
 - 下载并校验固定 SHA-256 的官方 factory image；

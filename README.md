@@ -37,7 +37,7 @@ Leave `baseline_run_id` empty for a fresh stock baseline. An earlier successful 
 
 The SUSFS artifact also includes `ksu_susfs_arm64`, its source lock, and `pixel5-susfs-module-v1.5.5.zip`. Install this mountless module only after booting the matching SUSFS kernel. SUS_SU and automatic overlayfs spoofing are disabled. SUSFS does not guarantee that every app will accept a rooted or unlocked device.
 
-To create a ready-to-test boot package entirely in Actions, run **Pack Pixel 5 Boot Image**, enter the successful build run ID, and select the same profile. Both standard and SUSFS profiles are supported; the workflow checks the run identity, all artifact hashes, stock module CRCs, factory-image hash, and regenerated AVB footer before upload.
+Enable `pack_boot` when starting the build to compile, pack and verify a boot image in one GitHub Actions run. Use **Re-run failed jobs** to retry a failed packing job. To pack an existing successful build, run **Pack Pixel 5 Boot Image** with its run ID and profile. The pack job checks the build revision, artifact hashes, factory image hashes, stock module CRCs and regenerated AVB footer before uploading the result.
 
 Verify a downloaded Manager APK locally before installation:
 

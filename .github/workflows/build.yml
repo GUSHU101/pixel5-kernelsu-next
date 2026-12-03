@@ -16,6 +16,10 @@ on:
         type: string
         required: false
         default: ''
+      pack_boot:
+        description: Pack and verify a boot image on GitHub after the kernel build
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,6 +33,8 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 240
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
     env:
       BUILD_PROFILE: ${{ inputs.profile }}
       BASELINE_RUN_ID: ${{ inputs.baseline_run_id }}
@@ -115,6 +121,7 @@ jobs:
               out.write('Hardware boot/root validation has not been performed.\n')
           PY
       - name: Upload verified build artifacts
+        id: upload
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: pixel5-${{ inputs.profile }}-${{ github.run_number }}
@@ -133,3 +140,11 @@ jobs:
             artifacts/*-report.json
           if-no-files-found: ignore
           retention-days: 14
+
+  pack:
+    if: inputs.pack_boot
+    needs: build
+    uses: ./.github/workflows/pack.yml
+    with:
+      profile: ${{ inputs.profile }}
+      artifact_id: ${{ needs.build.outputs.artifact_id }}
