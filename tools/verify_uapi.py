@@ -15,7 +15,6 @@ HEADERS = ("app_profile.h", "feature.h", "ksu.h", "selinux.h", "sulog.h", "super
 IOCTL = re.compile(r"(?m)^\s*(?:#define\s+|static const \w+\s+)(KSU_IOCTL_\w+)\b")
 FEATURE = re.compile(r"(?m)^\s*(KSU_FEATURE_\w+)\s*=")
 STRUCT = re.compile(r"(?m)^struct (\w+)\s*\{")
-ABI_VERSION = re.compile(r"(?m)^#define[ \t]+KERNEL_SU_UAPI_VERSION[ \t]+([0-9]+)[ \t]*$")
 
 
 def stage_headers(repository: Path, revision: str, destination: Path) -> None:
@@ -32,15 +31,13 @@ def stage_headers(repository: Path, revision: str, destination: Path) -> None:
 
 def snapshot(destination: Path, compiler: list[str]) -> dict:
     headers = {name: (destination / "uapi" / name).read_text(encoding="utf-8") for name in HEADERS}
-    if ABI_VERSION.findall(headers["supercall.h"]) != [str(KERNEL_UAPI)]:
-        raise ValueError("KernelSU source UAPI version differs from the lock")
     ioctls = sorted(set(IOCTL.findall(headers["supercall.h"])))
     features = sorted(set(FEATURE.findall(headers["feature.h"])))
     structs = {name for header in headers.values() for name in STRUCT.findall(header)}
     if not ioctls or not features or not structs:
         raise ValueError("Incomplete KernelSU UAPI headers")
     probe = destination / "probe.c"
-    names = ioctls + features
+    names = ioctls + features + ["KERNEL_SU_UAPI_VERSION"]
     probe.write_text(
         '#include <stdbool.h>\n#ifndef __packed\n#define __packed __attribute__((packed))\n#endif\n'
         '#include "uapi/ksu.h"\n' +
@@ -52,6 +49,8 @@ def snapshot(destination: Path, compiler: list[str]) -> dict:
         r"(?m)^@probe_(\w+)\s*=.*?\bconstant i64 (-?\d+)\b", ir)}
     if constants.keys() != set(names):
         raise ValueError("Clang did not emit the complete UAPI constants snapshot")
+    if constants["KERNEL_SU_UAPI_VERSION"] != KERNEL_UAPI:
+        raise ValueError("KernelSU source UAPI version differs from the lock")
     records = subprocess.check_output(
         command + ["-Xclang", "-fdump-record-layouts-complete", "-fsyntax-only"], encoding="utf-8")
     layouts = {}
