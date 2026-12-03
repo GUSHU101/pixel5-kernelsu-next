@@ -6,8 +6,9 @@ import json
 import shutil
 from pathlib import Path
 
-from common import COMMIT_RE, ROOT, digest, manager_lock, profile
+from common import COMMIT_RE, ROOT, SHA256_RE, digest, manager_lock, profile
 from verify_packed import verify_bundle
+from verify_reproducibility import REPRODUCIBLE_FILES
 
 DEVICE_CHECKS = (
     "normal_boot", "root_grant_and_revoke", "manager_core_functions", "selinux_enforcing",
@@ -16,18 +17,28 @@ DEVICE_CHECKS = (
 )
 
 
-def verify_reproduction(report: dict, receipt: dict) -> None:
+def device_evidence_path(settings: dict, receipt: dict) -> Path:
+    return ROOT / "validation" / f"{settings['id']}-{receipt['boot_sha256']}.json"
+
+
+def verify_reproduction(report: dict, receipt: dict, build_files: dict) -> None:
     build = receipt["provenance"]["build"]
-    hashes = report["hashes"]
+    hashes = {name: [build_files[name]] * 2 for name in REPRODUCIBLE_FILES}
+    hashes["boot.img"] = [receipt["boot_sha256"]] * 2
+    run_ids = report["build_run_ids"]
+    environments = report["build_environments"]
     if (report["profile"] != receipt["profile"] or report["builder_revision"] != build["revision"]
             or report["kernel_revision"] != receipt["kernel_source_revision"]
             or report["kernel_version"] != receipt["compatibility"]["kernel_version"]
             or report["manager_version"] != receipt["selected_package_manager"]
-            or len(report["build_run_ids"]) != 2 or len(set(report["build_run_ids"])) != 2
-            or build["run_id"] not in report["build_run_ids"] or report["reproducible"] is not True
-            or report["different_files"] != [] or any(report["configuration_drift"].values())
-            or hashes["Image.lz4"] != [receipt["image_lz4_sha256"]] * 2
-            or hashes["boot.img"] != [receipt["boot_sha256"]] * 2):
+            or not isinstance(run_ids, list) or len(run_ids) != 2
+            or any(type(run) is not int or run <= 0 for run in run_ids) or run_ids[0] == run_ids[1]
+            or build["run_id"] not in run_ids or report["reproducible"] is not True
+            or not isinstance(environments, list) or len(environments) != 2
+            or any(not isinstance(environment, dict) or not environment for environment in environments)
+            or report["different_files"] != []
+            or report["configuration_drift"] != {"kernel.config": [], "baseline.config": []}
+            or report["hashes"] != hashes or not all(SHA256_RE.fullmatch(pair[0]) for pair in hashes.values())):
         raise ValueError("Reproducibility evidence differs from the selected build and boot")
 
 
@@ -37,13 +48,17 @@ def device_validation(receipt: dict, settings: dict, evidence_path: Path) -> dic
                 "stock_boot_sha256": settings["stock_boot_sha256"],
                 "manager_version": receipt["selected_package_manager"],
                 "manager_apk_sha256": receipt["compatibility"]["apk_sha256"]}
+    pending = {**expected, "hardware_tested": False, "checks": dict.fromkeys(DEVICE_CHECKS)}
     if not evidence_path.exists():
-        return {**expected, "hardware_tested": False, "checks": dict.fromkeys(DEVICE_CHECKS)}
+        return pending
     report = json.loads(evidence_path.read_text(encoding="utf-8"))
-    if any(report.get(key) != value for key, value in expected.items()):
+    if report == pending and report["hardware_tested"] is False:
+        return pending
+    if not isinstance(report, dict) or any(report.get(key) != value for key, value in expected.items()):
         raise ValueError("Device validation does not identify the selected boot and Manager APK")
     checks = report["checks"]
-    if (type(report.get("hardware_tested")) is not bool or not isinstance(report.get("tested_on"), str)
+    if (not isinstance(checks, dict) or type(report.get("hardware_tested")) is not bool
+            or not isinstance(report.get("tested_on"), str)
             or not report["tested_on"].strip() or not isinstance(report.get("evidence"), str)
             or not report["evidence"].strip() or set(checks) != set(DEVICE_CHECKS)
             or any(value is not None and type(value) is not bool for value in checks.values())):
@@ -53,35 +68,48 @@ def device_validation(receipt: dict, settings: dict, evidence_path: Path) -> dic
     return report
 
 
-def prepare(packed: Path, output: Path, settings: dict, pack_revision: str, pack_run: int,
-            release_origin: dict, reproduction: Path | None, device_path: Path | None, stable: bool,
-            comparison_origin: dict | None = None) -> dict:
-    receipt = verify_bundle(packed, settings, pack_revision, pack_run)
+def release_evidence(directory: Path, receipt: dict, settings: dict, release_origin: dict,
+                     reproduction: Path | None, comparison_origin: dict | None,
+                     device_path: Path, stable: bool) -> tuple[dict, dict, dict | None]:
     if receipt["selected_package_manager"] != manager_lock(settings)["version_code"]:
         raise ValueError("Release bundles require the default official Manager")
-    if (not COMMIT_RE.fullmatch(release_origin["revision"]) or release_origin["run_id"] <= 0
-            or release_origin["run_attempt"] <= 0
+    if (not COMMIT_RE.fullmatch(release_origin["revision"])
+            or type(release_origin["run_id"]) is not int or release_origin["run_id"] <= 0
+            or type(release_origin["run_attempt"]) is not int or release_origin["run_attempt"] <= 0
+            or release_origin["workflow"] != ".github/workflows/release-candidate.yml"
             or release_origin["repository"] != receipt["provenance"]["pack"]["repository"]):
         raise ValueError("Release provenance differs from the pack repository")
+    if (reproduction is None) != (comparison_origin is None):
+        raise ValueError("Supply the reproduction report and its workflow provenance together")
     reproduced = None
     if reproduction is not None:
         reproduced = json.loads(reproduction.read_text(encoding="utf-8"))
-        verify_reproduction(reproduced, receipt)
+        build_files = json.loads((directory / "build-info.json").read_text(encoding="utf-8"))["files"]
+        verify_reproduction(reproduced, receipt, build_files)
     if comparison_origin is not None and (
-            reproduced is None or comparison_origin["repository"] != release_origin["repository"]
+            comparison_origin["repository"] != release_origin["repository"]
             or comparison_origin["workflow"] != ".github/workflows/reproducibility.yml"
-            or not COMMIT_RE.fullmatch(comparison_origin["revision"]) or comparison_origin["run_id"] <= 0
-            or comparison_origin["run_attempt"] <= 0):
+            or not COMMIT_RE.fullmatch(comparison_origin["revision"])
+            or type(comparison_origin["run_id"]) is not int or comparison_origin["run_id"] <= 0
+            or type(comparison_origin["run_attempt"]) is not int or comparison_origin["run_attempt"] <= 0):
         raise ValueError("Invalid comparison workflow provenance")
-    if device_path is None:
-        device_path = ROOT / "validation" / f"{settings['id']}-{receipt['boot_sha256']}.json"
     device = device_validation(receipt, settings, device_path)
     if stable and (reproduced is None or not device["hardware_tested"]):
         raise ValueError("Stable release requires matching reproducibility and physical Pixel 5 results")
 
-    receipt.update(release_provenance=release_origin, comparison_provenance=comparison_origin,
-                   reproducible=reproduced is not None,
-                   hardware_tested=device["hardware_tested"], stable_qualified=stable)
+    return ({**receipt, "release_provenance": release_origin, "comparison_provenance": comparison_origin,
+             "reproducible": reproduced is not None, "hardware_tested": device["hardware_tested"],
+             "stable_qualified": stable}, device, reproduced)
+
+
+def prepare(packed: Path, output: Path, settings: dict, pack_revision: str, pack_run: int,
+            release_origin: dict, reproduction: Path | None, device_path: Path | None, stable: bool,
+            comparison_origin: dict | None = None) -> dict:
+    receipt = verify_bundle(packed, settings, pack_revision, pack_run)
+    if device_path is None:
+        device_path = device_evidence_path(settings, receipt)
+    receipt, device, reproduced = release_evidence(packed, receipt, settings, release_origin, reproduction,
+                                                     comparison_origin, device_path, stable)
     shutil.copytree(packed, output)
     for name, data in (("release-verification.json", receipt), ("device-validation.json", device),
                        ("reproducibility.json", reproduced)):

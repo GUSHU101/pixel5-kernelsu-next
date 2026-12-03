@@ -37,6 +37,7 @@ jobs:
     outputs:
       source_revision: ${{ steps.download.outputs.revision }}
       archive_id: ${{ steps.upload.outputs.artifact-id }}
+      verified_attempt: ${{ steps.archive.outputs.attempt }}
     env:
       RUN_ID: ${{ inputs.pack_run_id }}
       PROFILE: ${{ inputs.profile }}
@@ -101,11 +102,16 @@ jobs:
             cat release-verification.json
             printf '%s\n' '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify the final release archive
+        id: archive
+        run: |
+          python3 tools/verify_release_archive.py --directory release --profile "$PROFILE" --current-workflow-run
+          printf 'attempt=%s\n' "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Upload the prepared candidate
         id: upload
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: release-candidate
+          name: ${{ github.run_attempt == '1' && 'release-candidate' || format('release-candidate-attempt-{0}', github.run_attempt) }}
           path: release/
           if-no-files-found: error
           retention-days: 14
@@ -121,18 +127,34 @@ jobs:
       RUN_ID: ${{ inputs.pack_run_id }}
       PROFILE: ${{ inputs.profile }}
       REVISION: ${{ needs.verify.outputs.source_revision }}
+      VERIFIED_ATTEMPT: ${{ needs.verify.outputs.verified_attempt }}
       STABLE: ${{ inputs.publish_stable }}
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.verify.outputs.archive_id }}
           path: release
+      - name: Recheck the downloaded publication assets
+        run: |
+          set -euo pipefail
+          [[ "$VERIFIED_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          options=()
+          if [[ "$STABLE" == true ]]; then
+            options+=(--require-stable)
+          fi
+          python3 tools/verify_release_archive.py --directory release --profile "$PROFILE" \
+            --current-workflow-run --verified-attempt "$VERIFIED_ATTEMPT" "${options[@]}"
       - name: Save the verified release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          (cd release && sha256sum -c SHA256SUMS.txt)
           version=$(jq -er '.compatibility.kernel_version' release/release-verification.json)
           [[ "$version" =~ ^[1-9][0-9]*$ ]]
           tag="pixel5-$PROFILE-run-$RUN_ID-rc"

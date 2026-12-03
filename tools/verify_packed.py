@@ -63,14 +63,19 @@ def verify_manager_reports(manager: dict, uapi: dict, settings: dict) -> dict:
             "struct_layout_verified": result["compared_manager_structs"], "runtime_compatible": None}
 
 
-def verify_bundle(directory: Path, settings: dict, expected_packer: str | None = None,
-                  expected_run_id: int | None = None) -> dict:
-    image_name = f"boot-{settings['id']}-ksun.img"
-    required = {image_name, "stock-boot.img", "build-info.json", "abi-report.json",
+def packed_files(settings: dict) -> set[str]:
+    required = {f"boot-{settings['id']}-ksun.img", "stock-boot.img", "build-info.json", "abi-report.json",
                 "packing-report.json", "manager-verification.json", "manager-uapi.json",
                 "provenance.json", "README-FLASH.txt"}
     if "susfs" in settings:
         required.add("pixel5-susfs-module-v1.5.5.zip")
+    return required
+
+
+def verify_bundle(directory: Path, settings: dict, expected_packer: str | None = None,
+                  expected_run_id: int | None = None, *, release_files=()) -> dict:
+    image_name = f"boot-{settings['id']}-ksun.img"
+    required = packed_files(settings) | set(release_files)
     verify_checksum_manifest(directory, required)
     if {entry.name for entry in directory.iterdir()} != required | {CHECKSUMS_NAME}:
         raise ValueError("Unexpected files in the packed release bundle")
@@ -93,18 +98,22 @@ def verify_bundle(directory: Path, settings: dict, expected_packer: str | None =
     compatibility = verify_manager_reports(manager, uapi, settings)
     stock = directory / "stock-boot.img"
     image = directory / image_name
-    kernel, ramdisk = boot_parts(image.read_bytes())
+    boot_data, stock_data = image.read_bytes(), stock.read_bytes()
+    kernel, ramdisk = boot_parts(boot_data)
     kernel_sha = hashlib.sha256(kernel).hexdigest()
-    if (digest(stock) != settings["stock_boot_sha256"] or digest(image) != pack["sha256"]
+    if (hashlib.sha256(stock_data).hexdigest() != settings["stock_boot_sha256"]
+            or hashlib.sha256(boot_data).hexdigest() != pack["sha256"]
             or pack["stock_boot_sha256"] != settings["stock_boot_sha256"]
             or pack["stock_vendor_boot_sha256"] != settings["stock_vendor_boot_sha256"]
-            or stock.stat().st_size != settings["boot_partition_size"] or image.stat().st_size != stock.stat().st_size
+            or len(stock_data) != settings["boot_partition_size"] or len(boot_data) != len(stock_data)
             or pack["output"] != image_name or pack["input_kernel_sha256"] != kernel_sha
-            or build["files"]["Image.lz4"] != kernel_sha or ramdisk != boot_parts(stock.read_bytes())[1]
+            or build["files"]["Image.lz4"] != kernel_sha or ramdisk != boot_parts(stock_data)[1]
+            or boot_data[12:4096] != stock_data[12:4096]
             or read_metadata(image) != read_metadata(stock)
             or pack["avb_signature_verified"] is not True or pack["avb_footer_regenerated"] is not True
             or pack["stock_module_count_checked"] != STOCK_VENDOR_MODULE_COUNT):
         raise ValueError("Packed boot, original boot and kernel verification records differ")
+    del boot_data, stock_data
     with tempfile.TemporaryDirectory(prefix="pixel5-release-avb-") as temporary:
         renamed = Path(temporary) / "boot.img"
         shutil.copyfile(image, renamed)

@@ -1,8 +1,11 @@
 """Regression coverage for boot, release and reproducibility evidence."""
-import json
+import gzip
+import hashlib
 import io
+import json
 import shutil
 import sys
+import tarfile
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -17,7 +20,8 @@ from prepare_release import DEVICE_CHECKS, device_validation, main as release_ma
 from test_baseline import cached_artifact, write_checksums
 from test_tools import boot_image
 from verify_packed import main as packed_main, verify_bundle
-from verify_reproducibility import compare_runs, main as reproducibility_main
+from verify_release_archive import ARCHIVE, RECEIPT, main as archive_main, verify_archive
+from verify_reproducibility import REPRODUCIBLE_FILES, compare_runs, main as reproducibility_main
 
 SHA = "a" * 40
 PACK_SHA = "b" * 40
@@ -56,11 +60,12 @@ class BundleTests(unittest.TestCase):
         source.write_bytes(kernel)
         self.report("abi-report.json", {"compatible": True, "baseline_symbols": 9115, "next_symbols": 9115,
                                          "changed": {}, "removed": []})
+        self.build_files = {name: hashlib.sha256(name.encode()).hexdigest() for name in REPRODUCIBLE_FILES}
+        self.build_files.update({"abi-report.json": digest(self.bundle / "abi-report.json"),
+                                 "Image.lz4": digest(source)})
         self.report("build-info.json", {"profile": self.settings, "builder_revision": SHA,
                                          "builder_dirty": False, "abi_compatible": True,
-                                         "kernel_release": self.settings["kernel_release"], "files": {
-                                             "abi-report.json": digest(self.bundle / "abi-report.json"),
-                                             "Image.lz4": digest(source)}})
+                                         "kernel_release": self.settings["kernel_release"], "files": self.build_files})
         self.report("packing-report.json", {**avb, "profile": self.settings["id"],
                                              "firmware": self.settings["firmware"], "builder_revision": SHA,
                                              "stock_boot_sha256": digest(stock), "sha256": digest(image),
@@ -133,6 +138,19 @@ class BundleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "verification records"):
             self.verify()
 
+    def test_gate_rechecks_the_stock_boot_header(self):
+        stock = self.bundle / "stock-boot.img"
+        image = self.bundle / f"boot-{self.settings['id']}-ksun.img"
+        intermediate = bytearray(image.read_bytes())
+        intermediate[16] ^= 1
+        changed, _ = regenerate_footer(stock, bytes(intermediate))
+        image.write_bytes(changed)
+        pack = json.loads((self.bundle / "packing-report.json").read_bytes())
+        self.report("packing-report.json", dict(pack, sha256=digest(image)))
+        write_checksums(self.bundle)
+        with self.assertRaisesRegex(ValueError, "verification records"):
+            self.verify()
+
     def test_candidate_and_stable_use_different_evidence_requirements(self):
         receipt = self.verify()
         device_path, repro_path = self.root / "device.json", self.root / "reproduction.json"
@@ -143,13 +161,16 @@ class BundleTests(unittest.TestCase):
         candidate = prepare(self.bundle, staged, self.settings, PACK_SHA, 20, origin, None, device_path, False)
         self.assertFalse(candidate["hardware_tested"])
         verify_checksum_manifest(staged, {"release-verification.json", "device-validation.json"})
+        hashes = {name: [self.build_files[name]] * 2 for name in REPRODUCIBLE_FILES}
+        hashes["boot.img"] = [receipt["boot_sha256"]] * 2
         repro = {"profile": self.settings["id"], "builder_revision": SHA, "kernel_version": 33314,
                  "kernel_revision": self.settings["next_revision"],
                  "manager_version": 33355, "build_run_ids": [RUN, 11], "reproducible": True,
-                 "different_files": [], "configuration_drift": {"kernel.config": []}, "hashes": {
-                     "Image.lz4": [receipt["image_lz4_sha256"]] * 2, "boot.img": [receipt["boot_sha256"]] * 2}}
+                 "different_files": [], "configuration_drift": {"kernel.config": [], "baseline.config": []},
+                 "hashes": hashes, "build_environments": [{"runner": "a"}, {"runner": "b"}]}
         write_json(repro_path, repro)
-        invalid_comparison = dict(record("d" * 40, 41, "reproducibility"), repository="other/repo")
+        comparison = record("d" * 40, 41, "reproducibility")
+        invalid_comparison = dict(comparison, repository="other/repo")
         with self.assertRaisesRegex(ValueError, "comparison workflow provenance"):
             prepare(self.bundle, self.root / "corrupt", self.settings, PACK_SHA, 20, origin, repro_path,
                     device_path, False, invalid_comparison)
@@ -160,7 +181,7 @@ class BundleTests(unittest.TestCase):
         self.assertFalse(device_validation(receipt, self.settings, device_path)["hardware_tested"])
         with self.assertRaisesRegex(ValueError, "physical Pixel 5"):
             prepare(self.bundle, self.root / "incomplete", self.settings, PACK_SHA, 20, origin,
-                    repro_path, device_path, True)
+                    repro_path, device_path, True, comparison)
         evidence["hardware_tested"] = True
         write_json(device_path, evidence)
         with self.assertRaisesRegex(ValueError, "every check"):
@@ -169,15 +190,17 @@ class BundleTests(unittest.TestCase):
                         checks=dict.fromkeys(DEVICE_CHECKS, True))
         write_json(device_path, evidence)
         stable = prepare(self.bundle, self.root / "stable", self.settings, PACK_SHA, 20, origin,
-                         repro_path, device_path, True)
+                         repro_path, device_path, True, comparison)
         self.assertTrue(stable["stable_qualified"])
         evidence["manager_apk_sha256"] = "0" * 64
         write_json(device_path, evidence)
         with self.assertRaisesRegex(ValueError, "identify"):
             device_validation(receipt, self.settings, device_path)
-        repro["build_run_ids"] = [11, 12]
-        with self.assertRaisesRegex(ValueError, "selected build and boot"):
-            verify_reproduction(repro, receipt)
+        incorrect = (dict(repro, build_run_ids=[11, 12]), dict(repro, configuration_drift={}),
+                     dict(repro, hashes=dict(hashes, **{"System.map": ["0" * 64] * 2})))
+        for report in incorrect:
+            with self.assertRaisesRegex(ValueError, "selected build and boot"):
+                verify_reproduction(report, receipt, self.build_files)
 
     def test_release_rejects_alternate_manager_and_another_repository(self):
         receipt = self.verify()
@@ -190,6 +213,67 @@ class BundleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "pack repository"):
                 prepare(self.bundle, self.root / "staged", self.settings, PACK_SHA, 20,
                         dict(origin, repository="other/repo"), None, device, False)
+
+    def test_release_archive_recomputes_evidence_and_rejects_mismatched_sidecar(self):
+        origin = record("c" * 40, 40, "release-candidate")
+        staged, release = self.root / "staged", self.root / "release"
+        original = prepare(self.bundle, staged, self.settings, PACK_SHA, 20, origin, None, None, False)
+        release.mkdir()
+        with tarfile.open(release / ARCHIVE, "w:gz") as archive:
+            archive.add(staged, arcname=".")
+        shutil.copyfile(staged / RECEIPT, release / RECEIPT)
+        write_checksums(release)
+        self.assertEqual(verify_archive(release, self.settings, origin), original)
+        github = {"GITHUB_REPOSITORY": REPOSITORY, "GITHUB_SHA": origin["revision"],
+                  "GITHUB_RUN_ID": str(origin["run_id"]), "GITHUB_RUN_ATTEMPT": "2"}
+        args = ["--directory", str(release), "--current-workflow-run", "--verified-attempt"]
+        with patch("verify_release_archive.os.environ", github), patch(
+                "verify_release_archive.profile", return_value=self.settings):
+            with redirect_stdout(io.StringIO()) as stdout:
+                archive_main(args + ["1"])
+            self.assertIn(original["boot_sha256"], stdout.getvalue())
+            with redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit):
+                archive_main(args + ["3"])
+            self.assertIn("outside the current run", stderr.getvalue())
+        with self.assertRaisesRegex(ValueError, "workflow attempt"):
+            verify_archive(release, self.settings, dict(origin, run_attempt=2))
+        with self.assertRaisesRegex(ValueError, "stable publication"):
+            verify_archive(release, self.settings, require_stable=True)
+
+        forged = dict(original, hardware_tested=True)
+        write_json(release / RECEIPT, forged)
+        write_checksums(release)
+        with self.assertRaisesRegex(ValueError, "inside and outside"):
+            verify_archive(release, self.settings)
+        write_json(staged / RECEIPT, forged)
+        write_checksums(staged)
+        with tarfile.open(release / ARCHIVE, "w:gz") as archive:
+            archive.add(staged, arcname=".")
+        write_checksums(release)
+        with self.assertRaisesRegex(ValueError, "evidence disagree"):
+            verify_archive(release, self.settings)
+
+    def test_release_archive_rejects_unexpected_entries_duplicates_and_trailing_data(self):
+        origin = record("c" * 40, 40, "release-candidate")
+        staged, release = self.root / "staged", self.root / "release"
+        prepare(self.bundle, staged, self.settings, PACK_SHA, 20, origin, None, None, False)
+        release.mkdir()
+        shutil.copyfile(staged / RECEIPT, release / RECEIPT)
+        for name in ("nested/extra.txt", f"./{RECEIPT}"):
+            with self.subTest(name=name):
+                with tarfile.open(release / ARCHIVE, "w:gz") as archive:
+                    archive.add(staged, arcname=".")
+                    archive.addfile(tarfile.TarInfo(name))
+                write_checksums(release)
+                with self.assertRaisesRegex(ValueError, "archive entry"):
+                    verify_archive(release, self.settings)
+        with tarfile.open(release / ARCHIVE, "w:gz") as archive:
+            archive.add(staged, arcname=".")
+        raw_tar = gzip.decompress((release / ARCHIVE).read_bytes())
+        (release / ARCHIVE).write_bytes(gzip.compress(raw_tar + bytes(511) + b"!"))
+        write_checksums(release)
+        with self.assertRaisesRegex(ValueError, "trailing data"):
+            verify_archive(release, self.settings)
 
     def test_cli_refuses_missing_evidence_files(self):
         (self.bundle / "manager-uapi.json").unlink()
@@ -269,6 +353,13 @@ class ReproducibilityTests(unittest.TestCase):
                 compare(info, dict(packed, selected_package_manager=33333))
             with self.assertRaisesRegex(ValueError, "distinct"):
                 compare_runs(a, a, b, b, profile(), SHA, RUN, RUN)
+            wrong_boot = Path(td) / "wrong-boot"
+            wrong_boot.mkdir()
+            (wrong_boot / "build-info.json").write_text("{}", encoding="utf-8")
+            with patch("verify_reproducibility.verify_release", return_value=info), patch(
+                    "verify_reproducibility.verify_bundle", return_value=packed):
+                with self.assertRaisesRegex(ValueError, "correspond"):
+                    compare_runs(a, a, b, wrong_boot, profile(), SHA, RUN, 11)
 
 
 if __name__ == "__main__":

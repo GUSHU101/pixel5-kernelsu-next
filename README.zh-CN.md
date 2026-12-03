@@ -77,6 +77,12 @@ python3 tools/verify_manager.py \
 
 在 **Prepare Pixel 5 Release Candidate** 选择成功的 `main` 打包 run。候选包要求默认官方 Manager `33355`，并包含 APK、UAPI、启动镜像和来源验证报告。启用 `create_draft` 可把候选包保存为 GitHub 预发布草稿。稳定版需要填写成功的复现比较 run ID、提交与该镜像和 APK 对应的真机报告，并显式启用 `publish_stable`。 [真机验收与原厂恢复记录格式](docs/validation.md#33314-device-acceptance)
 
+下载后将 `pixel5-boot-bundle.tar.gz`、`release-verification.json` 和 `SHA256SUMS.txt` 放在同一目录。Python 与 OpenSSL 可用时，可在 Windows 或 Linux 上复核压缩包、原厂 boot、AVB 和内部证据。实验版加 `--profile redfin-up1a-231105-001-b2-susfs`。
+
+```bash
+python tools/verify_release_archive.py --directory <目录>
+```
+
 要验证二进制复现，在相同提交上分别用 `repro-a` 和 `repro-b` 启动构建，留空 `baseline_run_id` 并启用 `pack_boot`。两个 run 成功后，在 **Compare Independent Pixel 5 Builds** 提供两个 run ID。报告会列出内核、boot、符号表和其他关键文件的哈希，以及配置差异。
 
 ## 本地快速检查
