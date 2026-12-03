@@ -149,6 +149,10 @@ class BundleTests(unittest.TestCase):
                  "different_files": [], "configuration_drift": {"kernel.config": []}, "hashes": {
                      "Image.lz4": [receipt["image_lz4_sha256"]] * 2, "boot.img": [receipt["boot_sha256"]] * 2}}
         write_json(repro_path, repro)
+        invalid_comparison = dict(record("d" * 40, 41, "reproducibility"), repository="other/repo")
+        with self.assertRaisesRegex(ValueError, "comparison workflow provenance"):
+            prepare(self.bundle, self.root / "corrupt", self.settings, PACK_SHA, 20, origin, repro_path,
+                    device_path, False, invalid_comparison)
         evidence = device_validation(receipt, self.settings, device_path)
         evidence.update(tested_on="fixture", evidence="partial test fixture")
         evidence["checks"]["wifi"] = True
@@ -174,6 +178,18 @@ class BundleTests(unittest.TestCase):
         repro["build_run_ids"] = [11, 12]
         with self.assertRaisesRegex(ValueError, "selected build and boot"):
             verify_reproduction(repro, receipt)
+
+    def test_release_rejects_alternate_manager_and_another_repository(self):
+        receipt = self.verify()
+        origin = record("c" * 40, 40, "release-candidate")
+        device = self.root / "device.json"
+        with patch("prepare_release.verify_bundle", return_value=dict(receipt, selected_package_manager=33333)):
+            with self.assertRaisesRegex(ValueError, "default official Manager"):
+                prepare(self.bundle, self.root / "staged", self.settings, PACK_SHA, 20, origin, None, device, False)
+        with patch("prepare_release.verify_bundle", return_value=receipt):
+            with self.assertRaisesRegex(ValueError, "pack repository"):
+                prepare(self.bundle, self.root / "staged", self.settings, PACK_SHA, 20,
+                        dict(origin, repository="other/repo"), None, device, False)
 
     def test_cli_refuses_missing_evidence_files(self):
         (self.bundle / "manager-uapi.json").unlink()
