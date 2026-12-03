@@ -1,0 +1,209 @@
+"""Regression coverage for boot, release and reproducibility evidence."""
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from artifact import verify_checksum_manifest
+from avb_boot import TEST_KEY, regenerate_footer, run_avb
+from common import ROOT, digest, manager_lock, profile, replace_kernel
+from prepare_release import DEVICE_CHECKS, device_validation, prepare, verify_reproduction
+from test_baseline import cached_artifact, write_checksums
+from test_tools import boot_image
+from verify_packed import verify_bundle
+from verify_reproducibility import compare_runs
+
+SHA = "a" * 40
+PACK_SHA = "b" * 40
+RUN = 10
+REPOSITORY = "owner/pixel5"
+
+
+def record(revision, run, workflow="build"):
+    return {"repository": REPOSITORY, "workflow": f".github/workflows/{workflow}.yml",
+            "revision": revision, "run_id": run, "run_attempt": 1}
+
+
+def write_json(path, data):
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+@unittest.skipUnless(shutil.which("openssl"), "OpenSSL is required to exercise the full bundle gate")
+class BundleTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.settings = profile()
+        self.bundle = self.root / "packed"
+        self.bundle.mkdir()
+        stock = self.bundle / "stock-boot.img"
+        stock.write_bytes(boot_image()[:12288])
+        run_avb("add_hash_footer", "--image", str(stock), "--partition_name", "boot", "--partition_size",
+                str(512 * 1024), "--algorithm", "SHA256_RSA2048", "--key", str(TEST_KEY), "--salt", "aabb")
+        self.settings.update(stock_boot_sha256=digest(stock), boot_partition_size=stock.stat().st_size)
+        kernel = b"\x04\x22\x4d\x18kernel"
+        packed, avb = regenerate_footer(stock, replace_kernel(stock.read_bytes(), kernel))
+        image = self.bundle / f"boot-{self.settings['id']}-ksun.img"
+        image.write_bytes(packed)
+        source = self.root / "Image.lz4"
+        source.write_bytes(kernel)
+        self.report("abi-report.json", {"compatible": True, "baseline_symbols": 9115, "next_symbols": 9115,
+                                         "changed": {}, "removed": []})
+        self.report("build-info.json", {"profile": self.settings, "builder_revision": SHA,
+                                         "builder_dirty": False, "abi_compatible": True,
+                                         "kernel_release": self.settings["kernel_release"], "files": {
+                                             "abi-report.json": digest(self.bundle / "abi-report.json"),
+                                             "Image.lz4": digest(source)}})
+        self.report("packing-report.json", {**avb, "profile": self.settings["id"],
+                                             "firmware": self.settings["firmware"], "builder_revision": SHA,
+                                             "stock_boot_sha256": digest(stock), "sha256": digest(image),
+                                             "stock_vendor_boot_sha256": self.settings["stock_vendor_boot_sha256"],
+                                             "output": image.name, "input_kernel_sha256": digest(source),
+                                             "stock_module_count_checked": 218})
+        lock = manager_lock(self.settings)
+        manager = {key: lock[key] for key in ("package", "version_name", "version_code", "uapi_version",
+                   "minimum_kernel_version", "apk_sha256", "certificate_sha256")}
+        manager.update(dict.fromkeys(("metadata_verified", "apk_integrity_verified", "apk_certificate_matched",
+                                      "apk_signature_verified", "apk_manifest_verified", "uapi_static_compatible"), True),
+                       profile=self.settings["id"], official_apk_url=lock["asset_url"], release_commit=lock["commit"],
+                       kernel_version=self.settings["next_version"])
+        self.report("manager-verification.json", manager)
+        self.report("manager-uapi.json", {"profile": self.settings["id"],
+                                          "kernel_source_revision": self.settings["next_revision"],
+                                          "kernel_version": self.settings["next_version"], "uapi_version": 5,
+                                          "target": "aarch64-linux-gnu", "releases": [{
+                                              "manager_version_code": lock["version_code"],
+                                              "manager_source_revision": lock["commit"], "wire_abi_matches": True,
+                                              "differences": {"ioctls": [], "structs": [], "features": []},
+                                              "compared_manager_ioctls": 26, "compared_manager_structs": 27}]})
+        self.report("provenance.json", {"build": record(SHA, RUN), "pack": record(PACK_SHA, 20, "pack")})
+        (self.bundle / "README-FLASH.txt").touch()
+        write_checksums(self.bundle)
+
+    def report(self, name, data):
+        write_json(self.bundle / name, data)
+
+    def verify(self):
+        return verify_bundle(self.bundle, self.settings, PACK_SHA, 20)
+
+    def test_complete_bundle_requires_expected_pack_run_and_commit(self):
+        received = self.verify()
+        self.assertEqual(received["compatibility"]["ioctl_verified"], 26)
+        with self.assertRaisesRegex(ValueError, "provenance"):
+            verify_bundle(self.bundle, self.settings, SHA, 20)
+        with self.assertRaisesRegex(ValueError, "provenance"):
+            verify_bundle(self.bundle, self.settings, PACK_SHA, 21)
+
+    def test_resigned_manifest_does_not_override_cross_checks(self):
+        cases = (
+            ("abi-report.json", "next_symbols", 9116, "profile and ABI"),
+            ("packing-report.json", "stock_module_count_checked", 217, "verification records"),
+            ("packing-report.json", "stock_vendor_boot_sha256", "0" * 64, "verification records"),
+            ("manager-verification.json", "apk_signature_verified", False, "catalog"),
+            ("manager-verification.json", "minimum_kernel_version", 1, "catalog"),
+            ("manager-verification.json", "kernel_version", 33306, "catalog"),
+            ("manager-uapi.json", "profile", "another-profile", "target kernel"),
+            ("manager-uapi.json", "releases", [], "one UAPI result"),
+        )
+        for name, field, value, error in cases:
+            with self.subTest(field=field):
+                path = self.bundle / name
+                original = path.read_bytes()
+                data = json.loads(original)
+                data[field] = value
+                self.report(name, data)
+                write_checksums(self.bundle)
+                with self.assertRaisesRegex(ValueError, error):
+                    self.verify()
+                path.write_bytes(original)
+
+    def test_gate_rejects_modified_boot_even_with_updated_manifest(self):
+        image = self.bundle / f"boot-{self.settings['id']}-ksun.img"
+        damaged = bytearray(image.read_bytes())
+        damaged[4100] ^= 1
+        image.write_bytes(damaged)
+        write_checksums(self.bundle)
+        with self.assertRaisesRegex(ValueError, "verification records"):
+            self.verify()
+
+    def test_candidate_and_stable_use_different_evidence_requirements(self):
+        receipt = self.verify()
+        device_path, repro_path = self.root / "device.json", self.root / "reproduction.json"
+        origin = record("c" * 40, 40, "release-candidate")
+        staged = self.root / "staged"
+        with self.assertRaisesRegex(ValueError, "physical Pixel 5"):
+            prepare(self.bundle, staged, self.settings, PACK_SHA, 20, origin, None, device_path, True)
+        candidate = prepare(self.bundle, staged, self.settings, PACK_SHA, 20, origin, None, device_path, False)
+        self.assertFalse(candidate["hardware_tested"])
+        verify_checksum_manifest(staged, {"release-verification.json", "device-validation.json"})
+        repro = {"profile": self.settings["id"], "builder_revision": SHA, "kernel_version": 33314,
+                 "manager_version": 33355, "build_run_ids": [RUN, 11], "reproducible": True,
+                 "different_files": [], "configuration_drift": {"kernel.config": []}, "hashes": {
+                     "Image.lz4": [receipt["image_lz4_sha256"]] * 2, "boot.img": [receipt["boot_sha256"]] * 2}}
+        write_json(repro_path, repro)
+        evidence = device_validation(receipt, self.settings, device_path)
+        evidence.update(hardware_tested=True, tested_on="fixture", evidence="test fixture",
+                        checks=dict.fromkeys(DEVICE_CHECKS, True))
+        write_json(device_path, evidence)
+        stable = prepare(self.bundle, self.root / "stable", self.settings, PACK_SHA, 20, origin,
+                         repro_path, device_path, True)
+        self.assertTrue(stable["stable_qualified"])
+        evidence["manager_apk_sha256"] = "0" * 64
+        write_json(device_path, evidence)
+        with self.assertRaisesRegex(ValueError, "identify"):
+            device_validation(receipt, self.settings, device_path)
+        repro["build_run_ids"] = [11, 12]
+        with self.assertRaisesRegex(ValueError, "selected build and boot"):
+            verify_reproduction(repro, receipt)
+
+    def test_cli_refuses_missing_evidence_files(self):
+        (self.bundle / "manager-uapi.json").unlink()
+        write_checksums(self.bundle)
+        result = subprocess.run([sys.executable, str(ROOT / "tools/verify_packed.py"),
+                                 "--directory", str(self.bundle)], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("manifest does not cover", result.stderr)
+
+
+class ReproducibilityTests(unittest.TestCase):
+    def test_comparison_matches_boot_and_flags_changed_config_and_hashes(self):
+        with tempfile.TemporaryDirectory() as td:
+            a, b = Path(td) / "a", Path(td) / "b"
+            for directory in (a, b):
+                directory.mkdir()
+                cached_artifact(directory)
+            info = json.loads((a / "build-info.json").read_bytes())
+            info.update(baseline_source={"kind": "fresh-build"}, build_environment={"clang": "fixture"})
+            packed = {"builder_revision": SHA, "image_lz4_sha256": info["files"]["Image.lz4"],
+                      "boot_sha256": "a" * 64, "provenance": {"pack": record(SHA, RUN)},
+                      "selected_package_manager": 33355}
+
+            def compare(info_b, bundle_b):
+                with patch("verify_reproducibility.verify_release", side_effect=[info, info_b]), patch(
+                        "verify_reproducibility.verify_bundle", side_effect=[packed, bundle_b]):
+                    return compare_runs(a, a, b, b, profile(), SHA, RUN, 11)
+
+            self.assertTrue(compare(info, packed)["reproducible"])
+            (b / "kernel.config").write_text("CONFIG_CHANGED=y\n", encoding="ascii")
+            result = compare(info, dict(packed, boot_sha256="b" * 64))
+            self.assertFalse(result["reproducible"])
+            self.assertEqual(result["different_files"], ["boot.img"])
+            self.assertIn("CONFIG_CHANGED", result["configuration_drift"]["kernel.config"])
+            with self.assertRaisesRegex(ValueError, "from scratch"):
+                compare(dict(info, baseline_source={"kind": "validated-artifact"}), packed)
+            with self.assertRaisesRegex(ValueError, "correspond"):
+                compare(info, dict(packed, image_lz4_sha256="b" * 64))
+            with self.assertRaisesRegex(ValueError, "same Manager"):
+                compare(info, dict(packed, selected_package_manager=33333))
+            with self.assertRaisesRegex(ValueError, "distinct"):
+                compare_runs(a, a, b, b, profile(), SHA, RUN, RUN)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -11,7 +11,30 @@ from zipfile import ZipFile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from build import check_manager_contract
 from common import manager_catalog, manager_lock, profile
-from verify_manager import length_prefixed, signing_certificates, verify_android_tools, verify_apk
+from verify_manager import (APK_SIGNATURE_SCHEME_V2, APK_SIG_MAGIC, download_and_verify,
+                            length_prefixed, parse_version_code, signing_certificates, verify_android_tools,
+                            verify_apk)
+
+
+def prefixed(data):
+    return struct.pack("<I", len(data)) + data
+
+
+def apk_signing_block(certificate, signed_tail=b"", signer_tail=b""):
+    signed = prefixed(b"digest") + prefixed(prefixed(certificate)) + prefixed(b"") + signed_tail
+    signer = prefixed(signed) + prefixed(b"signature") + prefixed(b"public key") + signer_tail
+    value = struct.pack("<I", APK_SIGNATURE_SCHEME_V2) + prefixed(prefixed(signer))
+    pair = struct.pack("<Q", len(value)) + value
+    size = struct.pack("<Q", len(pair) + 24)
+    return size + pair + size + APK_SIG_MAGIC
+
+
+def insert_signing_block(data, block):
+    eocd = data.rindex(b"PK\x05\x06")
+    central = struct.unpack_from("<I", data, eocd + 16)[0]
+    updated = bytearray(data[:central] + block + data[central:])
+    struct.pack_into("<I", updated, eocd + 16 + len(block), central + len(block))
+    return bytes(updated)
 
 
 class ManagerTests(unittest.TestCase):
@@ -59,6 +82,52 @@ class ManagerTests(unittest.TestCase):
         unsigned = b"PK\x05\x06" + bytes(18)
         with self.assertRaisesRegex(ValueError, "signing block"):
             signing_certificates(unsigned)
+
+    def test_v2_signing_container_rejects_malformed_fields(self):
+        with tempfile.TemporaryDirectory() as td:
+            apk = Path(td) / "test.apk"
+            with ZipFile(apk, "w") as fixture:
+                fixture.writestr("lib/arm64-v8a/libksud.so", b"fixture")
+            unsigned = apk.read_bytes()
+        certificate = b"fixture certificate"
+        block = apk_signing_block(certificate)
+        expected = [{"size": len(certificate), "sha256": hashlib.sha256(certificate).hexdigest()}]
+        signed = insert_signing_block(unsigned, block)
+        self.assertEqual(signing_certificates(signed), expected)
+        corrupt_pair = bytearray(block)
+        struct.pack_into("<Q", corrupt_pair, 8, len(block))
+        for malformed, error in (
+            (signed + b"padding", "end of file"),
+            (insert_signing_block(unsigned, b"\x00" * 8 + block[8:]), "size is inconsistent"),
+            (insert_signing_block(unsigned, corrupt_pair), "signing pair length"),
+            (insert_signing_block(unsigned, apk_signing_block(certificate, signed_tail=b"x")), "signed data"),
+            (insert_signing_block(unsigned, apk_signing_block(certificate, signer_tail=b"x")), "APK v2 signer"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                signing_certificates(malformed)
+
+    def test_download_verifies_each_pinned_apk_using_explicit_selection(self):
+        settings = profile()
+        with patch("verify_manager.subprocess.run") as run, patch(
+                "verify_manager.verify_apk", side_effect=lambda path, name, code, sdk, java: {
+                    "version_code": code, "name": path.name}) as verify:
+            result = download_and_verify(settings["id"], None, True, Path("sdk"), "java")
+            self.assertEqual(result["default_version_code"], 33355)
+            self.assertEqual(result["verified_manager_versions"], [33355, 33333])
+            self.assertEqual(run.call_count, 2)
+            chosen = download_and_verify(settings["id"], 33333, False, Path("sdk"), "java")
+            self.assertEqual(chosen["version_code"], 33333)
+            self.assertEqual(verify.call_count, 3)
+            self.assertIn(manager_lock(settings, 33333)["asset_url"], run.call_args.args[0])
+
+    def test_version_code_rejects_noncanonical_user_input(self):
+        from argparse import ArgumentTypeError
+
+        self.assertIsNone(parse_version_code(""))
+        self.assertEqual(parse_version_code("33355"), 33355)
+        for invalid in ("033355", "-1", "33355;", "1" * 10):
+            with self.subTest(invalid=invalid), self.assertRaises(ArgumentTypeError):
+                parse_version_code(invalid)
 
     def test_apksigner_and_manifest_require_expected_values(self):
         lock = manager_lock(profile())

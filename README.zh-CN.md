@@ -75,7 +75,7 @@ python3 tools/verify_manager.py \
 
 ## 发布候选与复现验证
 
-在 **Prepare Pixel 5 Release Candidate** 选择成功的 main 打包 run。默认生成候选包和校验报告。显式启用 `create_draft` 后，可将候选包保存为 GitHub 的预发布草稿，由维护者在整理真机记录后决定是否发布。
+在 **Prepare Pixel 5 Release Candidate** 选择成功的 `main` 打包 run。候选包要求默认官方 Manager `33355`，并包含 APK、UAPI、启动镜像和来源验证报告。启用 `create_draft` 可把候选包保存为 GitHub 预发布草稿。稳定版需要填写成功的复现比较 run ID、提交与该镜像和 APK 对应的真机报告，并显式启用 `publish_stable`。 [真机验收与原厂恢复记录格式](docs/validation.md#33314-device-acceptance)
 
 要验证二进制复现，在相同提交上分别用 `repro-a` 和 `repro-b` 启动构建，留空 `baseline_run_id` 并启用 `pack_boot`。两个 run 成功后，在 **Compare Independent Pixel 5 Builds** 提供两个 run ID。报告会列出内核、boot、符号表和其他关键文件的哈希，以及配置差异。
 

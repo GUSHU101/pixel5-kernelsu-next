@@ -55,6 +55,7 @@ jobs:
             gh run download "$run" --name "pixel5-packed-$PROFILE-$number" --dir "$run/boot"
           done
           python3 tools/verify_reproducibility.py --profile "$PROFILE" --expected-builder "$expected" \
+            --first-run "$FIRST" --second-run "$SECOND" \
             --a-kernel "$FIRST/kernel" --a-boot "$FIRST/boot" \
             --b-kernel "$SECOND/kernel" --b-boot "$SECOND/boot" --report reproducibility.json
       - name: Upload the comparison report
