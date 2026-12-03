@@ -1,17 +1,40 @@
 """Wire ABI regression classification without requiring a compiler."""
+import io
+import json
 import sys
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from common import profile
-from verify_uapi import HEADERS, compare, snapshot, stage_headers, verify
+from verify_uapi import HEADERS, compare, main, snapshot, stage_headers, verify
 
 
 class UapiTests(unittest.TestCase):
+    def test_cli_reports_compared_sources_and_fails_on_wire_mismatch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            report = directory / "report.json"
+            args = ["--report", str(report), "--sysroot", temporary, "--system-include", temporary]
+            payload = {"releases": [{"wire_abi_matches": True}]}
+            with patch("verify_uapi.verify", return_value=payload) as verifier, redirect_stdout(io.StringIO()):
+                main(args)
+            self.assertEqual(json.loads(report.read_text(encoding="utf-8")), payload)
+            self.assertEqual(verifier.call_args.args[1], ["clang", f"--sysroot={directory}", "-isystem", str(directory)])
+            with patch("verify_uapi.verify", return_value={"releases": [{"wire_abi_matches": False}]}), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit):
+                    main([])
+            self.assertIn("ABI differs", stderr.getvalue())
+            with patch("verify_uapi.verify", side_effect=ValueError("bad headers")), \
+                    redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit):
+                main([])
+            self.assertIn("bad headers", stderr.getvalue())
+
     def test_compiled_snapshot_reads_version_and_normalizes_struct_layout(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

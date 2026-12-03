@@ -124,15 +124,19 @@ def verify_bundle(directory: Path, settings: dict, expected_packer: str | None =
     }
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--profile", default=PROFILE_ID)
     parser.add_argument("--expected-packer")
     parser.add_argument("--expected-run-id", type=int)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         print(json.dumps(verify_bundle(args.directory, profile(args.profile), args.expected_packer,
                                        args.expected_run_id), indent=2))
     except (KeyError, TypeError, ValueError, OSError) as error:
         parser.exit(1, f"Packed bundle verification failed: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

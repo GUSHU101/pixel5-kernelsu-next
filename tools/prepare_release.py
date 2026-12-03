@@ -87,7 +87,7 @@ def prepare(packed: Path, output: Path, settings: dict, pack_revision: str, pack
     return receipt
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", required=True)
     parser.add_argument("--packed", type=Path, required=True)
@@ -101,7 +101,7 @@ if __name__ == "__main__":
     parser.add_argument("--reproduction", type=Path)
     parser.add_argument("--comparison-origin", type=Path)
     parser.add_argument("--stable", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if bool(args.reproduction) != bool(args.comparison_origin):
         parser.error("Supply the comparison report and its GitHub run provenance together")
     try:
@@ -116,3 +116,7 @@ if __name__ == "__main__":
     except (KeyError, TypeError, ValueError, OSError) as error:
         parser.exit(1, f"Release evidence failed: {error}\n")
     print(json.dumps(receipt, indent=2))
+
+
+if __name__ == "__main__":
+    main()

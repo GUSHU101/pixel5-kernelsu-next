@@ -1,22 +1,23 @@
 """Regression coverage for boot, release and reproducibility evidence."""
 import json
+import io
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from artifact import verify_checksum_manifest
 from avb_boot import TEST_KEY, regenerate_footer, run_avb
-from common import ROOT, digest, manager_lock, profile, replace_kernel
-from prepare_release import DEVICE_CHECKS, device_validation, prepare, verify_reproduction
+from common import digest, manager_lock, profile, replace_kernel
+from prepare_release import DEVICE_CHECKS, device_validation, main as release_main, prepare, verify_reproduction
 from test_baseline import cached_artifact, write_checksums
 from test_tools import boot_image
-from verify_packed import verify_bundle
-from verify_reproducibility import compare_runs
+from verify_packed import main as packed_main, verify_bundle
+from verify_reproducibility import compare_runs, main as reproducibility_main
 
 SHA = "a" * 40
 PACK_SHA = "b" * 40
@@ -165,13 +166,50 @@ class BundleTests(unittest.TestCase):
     def test_cli_refuses_missing_evidence_files(self):
         (self.bundle / "manager-uapi.json").unlink()
         write_checksums(self.bundle)
-        result = subprocess.run([sys.executable, str(ROOT / "tools/verify_packed.py"),
-                                 "--directory", str(self.bundle)], capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("manifest does not cover", result.stderr)
+        with patch("verify_packed.profile", return_value=self.settings), redirect_stderr(io.StringIO()) as stderr:
+            with self.assertRaises(SystemExit) as error:
+                packed_main(["--directory", str(self.bundle)])
+        self.assertEqual(error.exception.code, 1)
+        self.assertIn("manifest does not cover", stderr.getvalue())
+
+    def test_cli_stages_candidate_and_fails_closed_on_missing_stable_evidence(self):
+        args = ["--profile", self.settings["id"], "--packed", str(self.bundle),
+                "--output", str(self.root / "candidate"), "--pack-revision", PACK_SHA, "--pack-run", "20",
+                "--release-repository", REPOSITORY, "--release-revision", "c" * 40,
+                "--release-run", "40", "--release-attempt", "1"]
+        with patch("prepare_release.profile", return_value=self.settings), redirect_stdout(io.StringIO()) as stdout:
+            release_main(args)
+        self.assertFalse(json.loads(stdout.getvalue())["stable_qualified"])
+        with patch("prepare_release.profile", return_value=self.settings), redirect_stderr(io.StringIO()) as stderr:
+            with self.assertRaises(SystemExit):
+                release_main(args + ["--stable"])
+        self.assertIn("physical Pixel 5", stderr.getvalue())
+        with patch("verify_packed.profile", return_value=self.settings), redirect_stdout(io.StringIO()) as stdout:
+            packed_main(["--directory", str(self.bundle), "--expected-packer", PACK_SHA, "--expected-run-id", "20"])
+        self.assertEqual(json.loads(stdout.getvalue())["selected_package_manager"], 33355)
 
 
 class ReproducibilityTests(unittest.TestCase):
+    def test_cli_persists_report_and_fails_when_artifacts_differ(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            report = Path(temporary) / "reproducibility.json"
+            args = ["--expected-builder", SHA, "--first-run", "10", "--second-run", "11", "--report", str(report),
+                    "--a-kernel", temporary, "--a-boot", temporary, "--b-kernel", temporary, "--b-boot", temporary]
+            for reproducible in (True, False):
+                with patch("verify_reproducibility.compare_runs", return_value={"reproducible": reproducible}), \
+                        redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    if reproducible:
+                        reproducibility_main(args)
+                    else:
+                        with self.assertRaises(SystemExit) as error:
+                            reproducibility_main(args)
+                        self.assertEqual(error.exception.code, 1)
+                self.assertIs(json.loads(report.read_text(encoding="utf-8"))["reproducible"], reproducible)
+            with patch("verify_reproducibility.compare_runs", side_effect=ValueError("missing baseline")), \
+                    redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit):
+                reproducibility_main(args)
+            self.assertIn("missing baseline", stderr.getvalue())
+
     def test_comparison_matches_boot_and_flags_changed_config_and_hashes(self):
         with tempfile.TemporaryDirectory() as td:
             a, b = Path(td) / "a", Path(td) / "b"

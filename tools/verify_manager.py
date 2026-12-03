@@ -198,7 +198,7 @@ def parse_version_code(value: str) -> int | None:
     return int(value)
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--apk", type=Path)
@@ -210,7 +210,7 @@ if __name__ == "__main__":
     parser.add_argument("--build-tools", type=Path, help="Android SDK Build Tools directory")
     parser.add_argument("--java", default="java", help="Java executable for apksigner")
     parser.add_argument("--report", type=Path, help="write the JSON report to this path")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.download and args.build_tools is None:
         parser.error("--download requires --build-tools for full APK verification")
     if args.all_versions and (not args.download or args.version_code is not None):
@@ -231,3 +231,7 @@ if __name__ == "__main__":
         print(payload, end="")
     except (ValueError, OSError, zipfile.BadZipFile, subprocess.SubprocessError) as error:
         parser.exit(1, f"Manager verification failed: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

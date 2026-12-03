@@ -1,9 +1,12 @@
 """Manager release lock and APK parser fail closed on malformed input."""
 import hashlib
+import io
+import json
 import struct
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -12,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from build import check_manager_contract
 from common import manager_catalog, manager_lock, profile
 from verify_manager import (APK_SIGNATURE_SCHEME_V2, APK_SIG_MAGIC, download_and_verify,
-                            length_prefixed, parse_version_code, signing_certificates, verify_android_tools,
+                            length_prefixed, main, parse_version_code, signing_certificates, verify_android_tools,
                             verify_apk)
 
 
@@ -38,6 +41,32 @@ def insert_signing_block(data, block):
 
 
 class ManagerTests(unittest.TestCase):
+    def test_cli_keeps_selection_apk_and_download_modes_distinct(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            report = directory / "selection.json"
+            with redirect_stdout(io.StringIO()) as stdout:
+                main(["--selection", "--version-code", "33333", "--report", str(report)])
+            self.assertEqual(json.loads(stdout.getvalue()), json.loads(report.read_text(encoding="utf-8")))
+            self.assertEqual(json.loads(stdout.getvalue())["version_code"], 33333)
+            for args, reason in ((["--download"], "requires --build-tools"),
+                                 (["--selection", "--all-versions"], "--all-versions requires"),
+                                 (["--selection", "--version-code", "1"], "not listed"),
+                                 (["--selection", "--report", str(report)], "File exists")):
+                with self.subTest(reason=reason), redirect_stderr(io.StringIO()) as stderr:
+                    with self.assertRaises(SystemExit):
+                        main(args)
+                self.assertIn(reason, stderr.getvalue())
+            with patch("verify_manager.download_and_verify", return_value={"version_code": 33355}) as verifier, \
+                    redirect_stdout(io.StringIO()):
+                main(["--download", "--build-tools", temporary])
+            self.assertEqual(verifier.call_args.args[3], directory)
+            apk = directory / "test.apk"
+            with patch("verify_manager.verify_apk", return_value={"version_code": 33355}) as verifier, \
+                    redirect_stdout(io.StringIO()):
+                main(["--apk", str(apk)])
+            self.assertEqual(verifier.call_args.args[0], apk)
+
     def test_length_prefixed_field_stays_inside_container(self):
         field = struct.pack("<I", 3) + b"abc" + b"tail"
         self.assertEqual(length_prefixed(field, 0, 7), (b"abc", 7))

@@ -106,7 +106,7 @@ def verify(settings: dict, compiler: list[str], local_repository: Path | None) -
             "target": "aarch64-linux-gnu", "releases": results}
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", default=PROFILE_ID)
     parser.add_argument("--clang", default="clang")
@@ -114,7 +114,7 @@ if __name__ == "__main__":
     parser.add_argument("--system-include", type=Path)
     parser.add_argument("--repository", type=Path, help="reuse a local upstream Git object store")
     parser.add_argument("--report", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     compiler = [args.clang]
     if args.sysroot:
         compiler.append(f"--sysroot={args.sysroot}")
@@ -130,3 +130,7 @@ if __name__ == "__main__":
         parser.exit(1, f"UAPI verification failed: {error}\n")
     if not all(release["wire_abi_matches"] for release in report["releases"]):
         parser.exit(1, "Manager source ABI differs from the kernel.\n")
+
+
+if __name__ == "__main__":
+    main()

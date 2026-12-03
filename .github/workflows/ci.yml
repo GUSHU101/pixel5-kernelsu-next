@@ -46,6 +46,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Verify tooling
         if: runner.os != 'Linux'
+        shell: pwsh
         run: |
           if (-not (Get-Command openssl -ErrorAction SilentlyContinue)) {
             $gitRoot = Split-Path -Parent (Split-Path -Parent (Get-Command git).Source)

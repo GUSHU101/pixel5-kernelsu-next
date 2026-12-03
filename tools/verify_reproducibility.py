@@ -42,7 +42,7 @@ def compare_runs(a_kernel: Path, a_boot: Path, b_kernel: Path, b_boot: Path,
             "hashes": hashes, "different_files": different, "configuration_drift": configs}
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", default=PROFILE_ID)
     parser.add_argument("--expected-builder", required=True)
@@ -51,7 +51,7 @@ if __name__ == "__main__":
     for name in ("a-kernel", "a-boot", "b-kernel", "b-boot"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         report = compare_runs(args.a_kernel, args.a_boot, args.b_kernel, args.b_boot,
                               profile(args.profile), args.expected_builder, args.first_run, args.second_run)
@@ -62,3 +62,7 @@ if __name__ == "__main__":
         parser.exit(1, f"Reproducibility check failed: {error}\n")
     if not report["reproducible"]:
         parser.exit(1, "The independently built artifacts differ.\n")
+
+
+if __name__ == "__main__":
+    main()
