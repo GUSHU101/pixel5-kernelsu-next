@@ -68,6 +68,8 @@ jobs:
       - name: Test tooling
         run: |
           python3 tools/verify_project.py --json
+          python3 tools/verify_manager.py --selection --profile "$PROFILE" \
+            --version-code "$MANAGER_VERSION"
           python3 -m compileall -q tools tests
           python3 -m unittest discover -s tests -v
 
@@ -115,13 +117,9 @@ jobs:
           if [[ ! -f "$sdk_tools/lib/apksigner.jar" || ! -x "$sdk_tools/aapt2" ]]; then
             sdkmanager 'build-tools;35.0.0'
           fi
-          args=()
-          if [[ -n "$MANAGER_VERSION" ]]; then
-            [[ "$MANAGER_VERSION" =~ ^[0-9]+$ ]]
-            args=(--version-code "$MANAGER_VERSION")
-          fi
           python tools/verify_manager.py --profile "$PROFILE" --download \
-            --build-tools "$sdk_tools" --report manager-verification.json "${args[@]}"
+            --build-tools "$sdk_tools" --report manager-verification.json \
+            --version-code "$MANAGER_VERSION"
 
       - name: Download official factory image
         run: |

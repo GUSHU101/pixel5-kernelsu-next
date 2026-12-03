@@ -27,7 +27,7 @@ The kernel commit remains pinned because it has already passed the Pixel 5 compi
 | arm64 `libksud.so` SHA-256 | `7794fb0546955e10b3b61a2771b325d52e47ac1d4702970c9a46e3b1667db042` |
 | Signing certificate | 998-byte DER certificate; SHA-256 shown above |
 
-The machine-readable catalog is `sources/manager.lock.json`. CI and kernel builds verify every listed release using Android SDK Build Tools. `tools/verify_manager.py` checks the APK hash, signer certificate and arm64 daemon, then calls `apksigner verify` and `aapt2 dump badging` when SDK tools are provided.
+The machine-readable catalog is `sources/manager.lock.json`. The tooling CI checks every listed release. Kernel builds check the selected version and kernel contract offline. Boot packing verifies the selected APK using Android SDK Build Tools. `tools/verify_manager.py` checks the APK hash, signer certificate and arm64 daemon, then calls `apksigner verify` and `aapt2 dump badging` when SDK tools are provided.
 
 ```bash
 python3 tools/verify_manager.py \
@@ -43,6 +43,12 @@ The catalog also includes [official v3.4.1 / 33333](https://github.com/KernelSU-
 
 Download the boot package, its checksum manifest and `manager-verification.json` together before Actions retention expires. The report includes the official Manager URL and APK checksum. Keep the verified original boot image for the same firmware for recovery. An existing valid kernel artifact can be repacked with a different listed Manager.
 
+The historical 33323 artifact remains a separate recovery reference. Its upstream run, archive and APK digests are recorded in [the archive lock](../sources/manager-33323.archive.json). Download the `manager` archive from the [upstream Actions run](https://github.com/KernelSU-Next/KernelSU-Next/actions/runs/37513294225) while it is available and retain an unchanged trusted copy. Check the archive digest before extracting and the APK digest before using it.
+
+## ARM64 source ABI
+
+CI compares ioctl values and record layouts compiled from the pinned kernel and Manager source headers. Both 33333 and 33355 match the kernel for 26 ioctl definitions and 27 struct layouts. The 33355 headers declare an optional ADB-only Shell SU feature ID absent from the pinned kernel. The ABI check records that difference separately from mismatches in shared interfaces.
+
 ## On-device regression still required
 
 Static verification does not prove runtime behavior. After updating the APK with Android's normal package installer, verify all of the following before treating 33355 as hardware-validated:
@@ -52,5 +58,7 @@ Static verification does not prove runtime behavior. After updating the APK with
 3. `adb shell su -c id` returns UID 0 while SELinux remains Enforcing.
 4. Installed modules load, post-fs-data/service scripts finish, and a normal reboot completes.
 5. For the SUSFS profile, the matching v1.5.5 module recreates its status file and reports the expected kernel-side version.
+
+For each Manager version, record the exact APK and boot SHA-256, active slot, authorization and revocation results, App Profile changes, and module behavior across reboot. Record cellular, Wi-Fi, Bluetooth, camera, audio and touch results individually.
 
 The earlier physical validation used Manager 33323. Until the checklist above is recorded for 33355, documentation must describe 33355 as statically compatible rather than device-verified.

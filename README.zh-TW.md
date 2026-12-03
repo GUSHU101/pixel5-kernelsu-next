@@ -19,7 +19,7 @@
 | Bootloader | 已解鎖 |
 | 驗證狀態 | 已在一部裝置驗證開機與 ADB root，完整硬體測試待完成（[紀錄](docs/validation.md)） |
 
-管理器目錄列出預設版本與可選版本。CI 在核心編譯前會驗證官方 APK 的數位簽章與 Manifest 欄位。[管理器相容性紀錄](docs/manager-33355.md) 說明目前的真機驗證範圍。
+管理器目錄列出預設版本與可選版本。CI 會驗證所有列出的 APK 和 ARM64 介面。核心編譯前會離線檢查所選版本，打包時會驗證所選的 APK。[管理器相容性紀錄](docs/manager-33355.md) 說明目前的真機驗證範圍。
 
 僅支援上述裝置與原廠韌體。固定來源版本見[核心 profile](profiles/redfin-up1a-231105-001-b2.json)與[管理器 lock](sources/manager.lock.json)。
 

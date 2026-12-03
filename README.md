@@ -19,7 +19,7 @@ Build a KernelSU Next kernel for Pixel 5 using GitHub Actions.
 | Bootloader | Unlocked |
 | Validation | Boot and ADB root verified on one device; full hardware testing pending ([record](docs/validation.md)) |
 
-The Manager catalog selects the default release and the explicitly supported alternatives. CI verifies the official APK signatures and Manifest fields before a build. The [Manager compatibility record](docs/manager-33355.md) describes what has been tested on a device.
+The Manager catalog selects the default release and the explicitly supported alternatives. CI checks every listed APK and the ARM64 source ABI. The build validates the selection offline and boot packing verifies the selected APK. The [Manager compatibility record](docs/manager-33355.md) describes the device validation.
 
 Only the device and stock firmware listed above are supported. Exact source versions are recorded in the [kernel profile](profiles/redfin-up1a-231105-001-b2.json) and [Manager lock](sources/manager.lock.json).
 

@@ -25,10 +25,18 @@ jobs:
           fi
           python tools/verify_manager.py --download --all-versions \
             --build-tools "$sdk_tools" --report manager-verification.json
+      - name: Compare ARM64 IOCTL values and data layouts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y linux-libc-dev-arm64-cross
+          python tools/verify_uapi.py --system-include /usr/aarch64-linux-gnu/include \
+            --report manager-uapi.json
       - name: Upload the verified Manager matrix
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: manager-verification
-          path: manager-verification.json
+          path: |
+            manager-verification.json
+            manager-uapi.json
           if-no-files-found: error
           retention-days: 14

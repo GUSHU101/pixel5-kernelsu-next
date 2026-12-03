@@ -108,7 +108,8 @@ def check_artifact(directory: Path, settings: dict) -> dict:
     if schema >= 2:
         # Schema 2 recordings can outlive the recommended Manager release.
         # Validate the original signer and UAPI contract regardless of its version.
-        check_manager_contract_data(settings, info.get("manager_compatibility"))
+        check_manager_contract_data(settings, info.get(
+            "kernel_build_manager_reference", info.get("manager_compatibility")))
         if info.get("reproducible_build") != BUILD_IDENTITY:
             raise ValueError("Artifact reproducible-build metadata is invalid")
     return info

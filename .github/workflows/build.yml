@@ -24,21 +24,22 @@ on:
         description: Optional Manager version code for boot packing (blank uses the catalog default)
         type: string
         default: ''
+      runner_slot:
+        description: Independent concurrency slot for paired reproducibility runs
+        type: choice
+        default: normal
+        options: [normal, repro-a, repro-b]
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: kernel-${{ github.ref }}-${{ inputs.profile }}
+  group: kernel-${{ github.ref }}-${{ inputs.profile }}-${{ inputs.runner_slot }}
   cancel-in-progress: false
 
 jobs:
-  manager-compatibility:
-    uses: ./.github/workflows/manager.yml
-
   build:
-    needs: manager-compatibility
     runs-on: ubuntu-22.04
     timeout-minutes: 240
     outputs:
@@ -46,6 +47,7 @@ jobs:
     env:
       BUILD_PROFILE: ${{ inputs.profile }}
       BASELINE_RUN_ID: ${{ inputs.baseline_run_id }}
+      MANAGER_VERSION: ${{ inputs.manager_version }}
     steps:
       - name: Check out project
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -55,6 +57,10 @@ jobs:
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.11'
+      - name: Validate Manager selection before compiling
+        run: |
+          python3 tools/verify_manager.py --selection --profile "$BUILD_PROFILE" \
+            --version-code "$MANAGER_VERSION"
       - name: Run tooling tests
         run: |
           python3 tools/verify_project.py --json
@@ -121,8 +127,8 @@ jobs:
                   out.write(f"Changed: {len(result['changed'])}; removed: {len(result['removed'])}\n\n")
                   info_path = Path('artifacts/build-info.json')
                   if info_path.exists():
-                      manager = json.loads(info_path.read_text())['manager_compatibility']
-                      out.write(f"Manager: **{manager['version_name']} ({manager['version_code']})**; "
+                      manager = json.loads(info_path.read_text())['kernel_build_manager_reference']
+                      out.write(f"Kernel build Manager reference: **{manager['version_name']} ({manager['version_code']})**; "
                                 f"UAPI {manager['uapi_version']}\n\n")
               else:
                   out.write('Build did not reach ABI verification. Read the build logs.\n\n')

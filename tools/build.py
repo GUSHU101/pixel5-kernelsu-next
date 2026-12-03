@@ -171,7 +171,7 @@ FILES="arch/arm64/boot/Image.lz4 vmlinux System.map .config Module.symvers"
                 "builder_revision": builder_revision, "builder_dirty": builder_dirty,
                 "abi_compatible": abi["compatible"], "hardware_tested": False,
                 "reproducible_build": BUILD_IDENTITY,
-                "manager_compatibility": manager_metadata(p),
+                "kernel_build_manager_reference": manager_metadata(p),
                 "files": {name: digest(output / name) for name in artifact_file_names(p)}}
     (output / "build-info.json").write_text(json.dumps(metadata, indent=2) + "\n")
     checksum = "".join(f"{digest(f)}  {f.name}\n" for f in sorted(output.iterdir()) if f.is_file())

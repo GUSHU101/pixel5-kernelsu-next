@@ -27,7 +27,7 @@ Manager 33355 的最低内核版本是 33188；本项目内核版本为 33306，
 1. Fork 本仓库并启用 Actions。
 2. 打开 **Actions → Build Pixel 5 KernelSU Next → Run workflow**。
 3. 选择标准 profile `redfin-up1a-231105-001-b2`，或实验性 SUSFS profile `redfin-up1a-231105-001-b2-susfs`。
-4. 等待 Android SDK 验证官方 APK，再完成源码锁、单元测试、内核编译、配置漂移和全部导出符号 CRC 校验。
+4. 构建先离线校验 Manager 选择和内核接口契约，再执行源码检查、编译及原厂 ABI 校验。启用打包时，Android SDK 会验证选定的官方 APK。
 5. 从成功的 run 下载 `pixel5-<profile>-<run_number>`。
 
 失败的构建会将已有的日志和报告另存为 `pixel5-diagnostics-…`。下载构建产物后，可运行 `python tools/artifact.py --artifact-dir <目录> --profile <配置名>` 检查完整性。
@@ -72,6 +72,12 @@ python3 tools/verify_manager.py \
 ```
 
 带 `--build-tools` 时会用 Google 的 `apksigner` 和 `aapt2` 验证数字签名、包名及实际版本。报告中的 `runtime_compatible: null` 表示尚无本轮真机结果。[真机回归与回退记录](docs/manager-33355.md)
+
+## 发布候选与复现验证
+
+在 **Prepare Pixel 5 Release Candidate** 选择成功的 main 打包 run。默认生成候选包和校验报告。显式启用 `create_draft` 后，可将候选包保存为 GitHub 的预发布草稿，由维护者在整理真机记录后决定是否发布。
+
+要验证二进制复现，在相同提交上分别用 `repro-a` 和 `repro-b` 启动构建，留空 `baseline_run_id` 并启用 `pack_boot`。两个 run 成功后，在 **Compare Independent Pixel 5 Builds** 提供两个 run ID。报告会列出内核、boot、符号表和其他关键文件的哈希，以及配置差异。
 
 ## 本地快速检查
 

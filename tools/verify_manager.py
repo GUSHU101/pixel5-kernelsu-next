@@ -184,8 +184,18 @@ def download_and_verify(profile_name: str, version_code: int | None,
                             "--output", str(apk), lock["asset_url"]], check=True, timeout=300)
             reports.append(verify_apk(apk, profile_name, lock["version_code"], build_tools, java))
     if all_versions:
-        return {"default_version_code": default, "releases": reports}
+        return {"default_version_code": default,
+                "verified_manager_versions": [report["version_code"] for report in reports],
+                "releases": reports}
     return reports[0]
+
+
+def parse_version_code(value: str) -> int | None:
+    if value == "":
+        return None
+    if not re.fullmatch(r"[1-9][0-9]{0,8}", value):
+        raise argparse.ArgumentTypeError("Manager version code must be a positive decimal integer")
+    return int(value)
 
 
 if __name__ == "__main__":
@@ -193,8 +203,9 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--apk", type=Path)
     mode.add_argument("--download", action="store_true")
+    mode.add_argument("--selection", action="store_true", help="validate the catalog selection offline")
     parser.add_argument("--profile", default=PROFILE_ID)
-    parser.add_argument("--version-code", type=int)
+    parser.add_argument("--version-code", type=parse_version_code)
     parser.add_argument("--all-versions", action="store_true")
     parser.add_argument("--build-tools", type=Path, help="Android SDK Build Tools directory")
     parser.add_argument("--java", default="java", help="Java executable for apksigner")
@@ -205,7 +216,10 @@ if __name__ == "__main__":
     if args.all_versions and (not args.download or args.version_code is not None):
         parser.error("--all-versions requires --download without --version-code")
     try:
-        if args.download:
+        if args.selection:
+            lock = manager_lock(profile(args.profile), args.version_code)
+            report = {key: lock[key] for key in ("version_code", "version_name", "uapi_version")}
+        elif args.download:
             report = download_and_verify(args.profile, args.version_code, args.all_versions,
                                          args.build_tools, args.java)
         else:

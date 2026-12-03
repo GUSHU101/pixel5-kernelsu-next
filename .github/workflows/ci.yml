@@ -45,10 +45,28 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Verify tooling
+        if: runner.os != 'Linux'
         run: |
           python tools/verify_project.py --json
           python -m compileall -q tools tests
           python -m unittest discover -s tests -v
+      - name: Verify tooling and report coverage
+        if: runner.os == 'Linux'
+        run: |
+          python tools/verify_project.py --json
+          python -m compileall -q tools tests
+          python -m pip install --disable-pip-version-check --only-binary=:all: 'coverage==7.10.7'
+          python -m coverage run --branch --source=tools --omit='tools/vendor/*' -m unittest discover -s tests -v
+          python -m coverage report -m
+          python -m coverage json -o coverage.json
+      - name: Upload coverage report
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: tooling-coverage
+          path: coverage.json
+          if-no-files-found: error
+          retention-days: 14
 
   manager-compatibility:
     uses: ./.github/workflows/manager.yml

@@ -1,0 +1,104 @@
+name: Prepare Pixel 5 Release Candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      pack_run_id:
+        description: Successful main run containing the verified packed boot artifact
+        required: true
+        type: string
+      profile:
+        description: Profile of the packed boot
+        required: true
+        type: choice
+        options: [redfin-up1a-231105-001-b2, redfin-up1a-231105-001-b2-susfs]
+      create_draft:
+        description: Save the validated bundle in a draft GitHub prerelease
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    outputs:
+      source_revision: ${{ steps.download.outputs.revision }}
+      archive_id: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      RUN_ID: ${{ inputs.pack_run_id }}
+      PROFILE: ${{ inputs.profile }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - name: Identify and download the verified pack run
+        id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq \
+            'select(.conclusion == "success" and .head_branch == "main" and .event == "workflow_dispatch" and (.path == ".github/workflows/build.yml" or .path == ".github/workflows/pack.yml")) | [.run_number, .head_sha] | @tsv')
+          read -r number revision <<< "$info"
+          [[ "$number" =~ ^[0-9]+$ && "$revision" =~ ^[0-9a-f]{40}$ ]]
+          gh run download "$RUN_ID" --name "pixel5-packed-$PROFILE-$number" --dir packed
+          printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+      - name: Cross-check the release bundle and stage its unchanged files
+        run: |
+          mkdir release
+          python3 tools/verify_packed.py --directory packed --profile "$PROFILE" \
+            > release/release-verification.json
+          tar -czf release/pixel5-boot-bundle.tar.gz -C packed .
+          cd release
+          sha256sum pixel5-boot-bundle.tar.gz release-verification.json > SHA256SUMS.txt
+          {
+            printf '## Release verification\n\n'
+            printf '%s\n' '```json'
+            cat release-verification.json
+            printf '%s\n' '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the prepared candidate
+        id: upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-candidate
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+
+  draft:
+    if: inputs.create_draft
+    needs: verify
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      RUN_ID: ${{ inputs.pack_run_id }}
+      PROFILE: ${{ inputs.profile }}
+      REVISION: ${{ needs.verify.outputs.source_revision }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.verify.outputs.archive_id }}
+          path: release
+      - name: Create an unpublished release candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS.txt)
+          tag="pixel5-$PROFILE-run-$RUN_ID-rc"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$REVISION" \
+            --draft --prerelease --title "Pixel 5 candidate $RUN_ID ($PROFILE)" \
+            --notes "Verified package from Actions run $RUN_ID. Physical-device regression is pending." \
+            release/pixel5-boot-bundle.tar.gz release/release-verification.json release/SHA256SUMS.txt
