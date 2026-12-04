@@ -2,6 +2,8 @@
 
 [简体中文](README.zh-CN.md) · [正體中文](README.zh-TW.md)
 
+[Pixel 5 flashing and stock boot recovery guide (Chinese)](docs/flashing.zh-CN.md)
+
 Build a KernelSU Next kernel for Pixel 5 using GitHub Actions.
 
 ## Supported configuration

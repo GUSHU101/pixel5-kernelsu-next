@@ -2,6 +2,8 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
+[Pixel 5 刷入與原廠 boot 復原教學（簡體中文）](docs/flashing.zh-CN.md)
+
 使用 GitHub Actions 為 Pixel 5 編譯 KernelSU Next 核心。
 
 ## 支援資料
