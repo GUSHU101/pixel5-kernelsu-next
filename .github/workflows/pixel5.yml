@@ -379,10 +379,12 @@ jobs:
             [[ "$revision" == "$expected" && $(jq -er '.revision' <<< "$packed") == "$expected" ]] \
               || { echo "Build or pack commits differ"; exit 1; }
             attempt=$(jq -er '.run_attempt' <<< "$kernel")
-            [[ $(jq -er '.run_attempt' <<< "$packed") == "$attempt" ]] \
-              && jq -e --argjson attempt "$attempt" '.build.run_attempt == $attempt and .pack.run_attempt == $attempt' \
-                "$run/boot/provenance.json" > /dev/null \
-              || { echo "Build or pack attempts differ for run $run"; exit 1; }
+            if [[ $(jq -er '.run_attempt' <<< "$packed") != "$attempt" ]] \
+              || ! jq -e --argjson attempt "$attempt" '.build.run_attempt == $attempt and .pack.run_attempt == $attempt' \
+                "$run/boot/provenance.json" > /dev/null; then
+              echo "Build or pack attempts differ for run $run"
+              exit 1
+            fi
           done
           python3 tools/verify_reproducibility.py --profile "$PROFILE" --expected-builder "$expected" \
             --first-run "$FIRST" --second-run "$SECOND" \
