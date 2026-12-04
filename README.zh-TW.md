@@ -41,7 +41,7 @@
 
 SUSFS 產物另含 `ksu_susfs_arm64`、來源 lock 與 `pixel5-susfs-module-v1.5.5.zip`。先啟動相符的 SUSFS 核心，再安裝此免掛載模組。此 profile 停用 SUS_SU 與自動 overlayfs 偽裝；不能保證所有 App 都接受 root 或已解鎖裝置。
 
-若打包失敗，可用 **Re-run failed jobs** 重試。若已有成功的建置，選 `pack` 並填入 `run_id` 和相同 profile。同一入口也提供 `compare` 復現驗證、`release` 候選版、`check` 工具檢查和 `verify-manager` 管理器驗證。 [操作參數](README.zh-CN.md#github-actions-使用方式)
+`build-and-pack` 在同一個 Job 完成編譯、驗證、打包與上傳。若內核產物已上傳而打包失敗，選 `pack` 並填入該次 `run_id` 和相同 profile，即可重用已驗證的核心。同一入口也提供 `compare` 復現驗證、`release` 候選版、`check` 工具檢查和 `verify-manager` 管理器驗證。 [操作參數](README.zh-CN.md#github-actions-使用方式)
 
 boot 產物附有管理器驗證報告，包含官方 APK 下載網址與雜湊。可用 `manager_version` 指定目錄中的其他版本。安裝 Android SDK Build Tools 35.0.0 後，也能在本機執行相同的簽章與 Manifest 檢查：
 

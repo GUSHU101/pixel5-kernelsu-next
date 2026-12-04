@@ -46,7 +46,7 @@
 
 ## 自动打包 boot
 
-选 `build-and-pack`，GitHub 会在同一次运行里完成编译、ABI 校验和 boot 打包。运行结束后，在 **Summary** 查看校验结果，从 **Artifacts** 下载输出。打包作业失败时，可以在 GitHub 选择 **Re-run failed jobs** 重试。
+`build-and-pack` 在同一个 GitHub Job 和 Ubuntu runner 上完成 Manager 校验、编译、ABI 校验、boot 打包和上传。运行结束后，在 **Artifacts** 下载 `pixel5-packed-…`，解压即可按刷入教程使用。如果日志显示内核产物已上传，之后的打包步骤失败，可用这次的运行 ID 选 `pack`，复用已校验的内核。
 
 如果已经有成功的构建，选 `pack`，在 `run_id` 填构建运行 ID，并使用同一个 profile。两种方式都使用 GitHub 的 Ubuntu runner，可以从 Windows 浏览器操作。打包会完成以下校验和准备工作。
 

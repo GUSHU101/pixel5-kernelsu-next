@@ -23,7 +23,7 @@ Pixel5-33314/
 └── KernelSU_Next_v3.4.2_33355-release.apk
 ```
 
-如果原 Actions 产物已过期，打开 **Pixel 5 KernelSU Next → Run workflow**，选择 `main`、`operation=build-and-pack` 和标准 profile `redfin-up1a-231105-001-b2`。Manager 留空会使用默认的 `33355`。成功后在同一入口选 `operation=release` 和 `publication=artifact`，把刚完成的运行 ID 填入 `run_id`，并选相同 profile。从其 Artifacts 获取候选包，再用下面的已验镜像哈希核对。 [统一工作流](https://github.com/GUSHU101/pixel5-kernelsu-next/actions/workflows/pixel5.yml)
+如果原候选包已过期，打开 **Pixel 5 KernelSU Next → Run workflow**，选择 `main`、`operation=build-and-pack` 和标准 profile `redfin-up1a-231105-001-b2`。Manager 留空使用默认的 `33355`。同一个任务成功后，从 **Artifacts** 下载 `pixel5-packed-…`，直接解压到 `Pixel5-33314\candidate`，确保两个 `.img` 文件就在 `candidate` 内。执行第 2 节的路径与校验函数设置，然后从「分别核对修改版 boot、原厂 boot 和 Manager APK」开始。 [统一工作流](https://github.com/GUSHU101/pixel5-kernelsu-next/actions/workflows/pixel5.yml)
 
 ## 2. 校验候选包和恢复文件
 
@@ -67,6 +67,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not extract the candidate archive' }
 分别核对修改版 boot、原厂 boot 和 Manager APK。这里固定的是项目真机记录所对应的标准版镜像 SHA-256。三项都应显示 `SHA-256 OK`。如有任何一项不匹配，结束本次操作并检查下载来源与选择的 profile。
 
 ```powershell
+$images = Join-Path $kit 'candidate'
 $patched = Join-Path $images 'boot-redfin-up1a-231105-001-b2-ksun.img'
 $stock = Join-Path $images 'stock-boot.img'
 $apk = Join-Path $kit 'KernelSU_Next_v3.4.2_33355-release.apk'

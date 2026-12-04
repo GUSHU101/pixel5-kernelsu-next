@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from actions_artifact import LEGACY_BUILD, LEGACY_COMPARE, LEGACY_PACK, WORKFLOW, download
+from actions_artifact import COMBINED_JOB, KERNEL_UPLOAD_STEP, LEGACY_BUILD, LEGACY_COMPARE, LEGACY_PACK, WORKFLOW, download
 from common import PROFILE_ID
 
 
@@ -50,3 +50,22 @@ class ActionsArtifactTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     download(self.repo, 42, "comparison", PROFILE_ID, Path("artifact"), main_only=True)
                 gh.assert_not_called()
+
+    def test_pack_can_reuse_a_kernel_uploaded_before_a_pack_failure(self):
+        failed = dict(self.run, status="completed", conclusion="failure")
+        artifacts = {"artifacts": [{"name": f"pixel5-{PROFILE_ID}-7", "expired": False}]}
+        for upload in ("success", "failure"):
+            jobs = {"jobs": [{"name": COMBINED_JOB, "conclusion": "failure",
+                              "steps": [{"name": KERNEL_UPLOAD_STEP, "conclusion": upload}]}]}
+            with self.subTest(upload=upload), patch("actions_artifact.subprocess.check_output", side_effect=[
+                json.dumps(failed), json.dumps(jobs), json.dumps(artifacts)
+            ]), patch("actions_artifact.subprocess.run") as gh:
+                if upload == "success":
+                    result = download(self.repo, 42, "kernel", PROFILE_ID, Path("artifact"),
+                                      reuse_after_pack_failure=True)
+                    self.assertEqual(result["operation"], "build")
+                    gh.assert_called_once()
+                else:
+                    with self.assertRaisesRegex(ValueError, "did not upload a verified kernel"):
+                        download(self.repo, 42, "kernel", PROFILE_ID, Path("artifact"), reuse_after_pack_failure=True)
+                    gh.assert_not_called()

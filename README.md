@@ -39,7 +39,7 @@ Leave `baseline_run_id` empty for a fresh stock baseline. A successful earlier s
 
 The SUSFS artifact also includes `ksu_susfs_arm64`, its source lock, and `pixel5-susfs-module-v1.5.5.zip`. Install this mountless module only after booting the matching SUSFS kernel. SUS_SU and automatic overlayfs spoofing are disabled. SUSFS does not guarantee that every app will accept a rooted or unlocked device.
 
-To pack an existing successful build, choose `pack` and provide its `run_id` and profile. Before uploading, the pack job rechecks the complete bundle, including provenance, factory image hashes, all 218 stock modules, the regenerated AVB footer, the official Manager APK and the ARM64 UAPI.
+`build-and-pack` verifies, compiles, packages and uploads the boot image in one job on one runner. Choose `pack` with the same profile and `run_id` to reuse a verified kernel artifact, including when a combined run uploaded its kernel before packing failed. Before upload, the job checks the factory images, 218 stock modules, AVB footer, official Manager APK and ARM64 UAPI.
 
 The boot artifact includes a verification report with the official APK download URL and checksum. Set `manager_version` to pair the boot artifact with another listed Manager. To run the same signature and Manifest checks locally, install Android SDK Build Tools 35.0.0 and run:
 
