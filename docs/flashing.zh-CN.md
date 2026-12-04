@@ -23,7 +23,7 @@ Pixel5-33314/
 └── KernelSU_Next_v3.4.2_33355-release.apk
 ```
 
-如果原 Actions 产物已过期，在 **Build Pixel 5 KernelSU Next** 选择 `main` 和标准 profile `redfin-up1a-231105-001-b2`，勾选 `pack_boot`，Manager 留空即可使用默认的 `33355`。成功后运行 **Prepare Pixel 5 Release Candidate**，填入刚完成的 run ID 和标准 profile，从其 Artifacts 获取相同格式的候选包。继续使用下面的已验镜像哈希来核对。 [构建工作流](https://github.com/GUSHU101/pixel5-kernelsu-next/actions/workflows/build.yml) · [候选包工作流](https://github.com/GUSHU101/pixel5-kernelsu-next/actions/workflows/release-candidate.yml)
+如果原 Actions 产物已过期，打开 **Pixel 5 KernelSU Next → Run workflow**，选择 `main`、`operation=build-and-pack` 和标准 profile `redfin-up1a-231105-001-b2`。Manager 留空会使用默认的 `33355`。成功后在同一入口选 `operation=release` 和 `publication=artifact`，把刚完成的运行 ID 填入 `run_id`，并选相同 profile。从其 Artifacts 获取候选包，再用下面的已验镜像哈希核对。 [统一工作流](https://github.com/GUSHU101/pixel5-kernelsu-next/actions/workflows/pixel5.yml)
 
 ## 2. 校验候选包和恢复文件
 

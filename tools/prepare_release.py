@@ -6,6 +6,7 @@ import json
 import shutil
 from pathlib import Path
 
+from actions_artifact import LEGACY_COMPARE, LEGACY_RELEASE, WORKFLOW, matches_workflow, origin
 from common import COMMIT_RE, ROOT, SHA256_RE, digest, manager_lock, profile
 from verify_packed import verify_bundle
 from verify_reproducibility import REPRODUCIBLE_FILES
@@ -76,7 +77,7 @@ def release_evidence(directory: Path, receipt: dict, settings: dict, release_ori
     if (not COMMIT_RE.fullmatch(release_origin["revision"])
             or type(release_origin["run_id"]) is not int or release_origin["run_id"] <= 0
             or type(release_origin["run_attempt"]) is not int or release_origin["run_attempt"] <= 0
-            or release_origin["workflow"] != ".github/workflows/release-candidate.yml"
+            or not matches_workflow(release_origin, "release", LEGACY_RELEASE)
             or release_origin["repository"] != receipt["provenance"]["pack"]["repository"]):
         raise ValueError("Release provenance differs from the pack repository")
     if (reproduction is None) != (comparison_origin is None):
@@ -88,7 +89,7 @@ def release_evidence(directory: Path, receipt: dict, settings: dict, release_ori
         verify_reproduction(reproduced, receipt, build_files)
     if comparison_origin is not None and (
             comparison_origin["repository"] != release_origin["repository"]
-            or comparison_origin["workflow"] != ".github/workflows/reproducibility.yml"
+            or not matches_workflow(comparison_origin, "compare", LEGACY_COMPARE)
             or not COMMIT_RE.fullmatch(comparison_origin["revision"])
             or type(comparison_origin["run_id"]) is not int or comparison_origin["run_id"] <= 0
             or type(comparison_origin["run_attempt"]) is not int or comparison_origin["run_attempt"] <= 0):
@@ -139,13 +140,12 @@ def main(argv=None) -> None:
     if bool(args.reproduction) != bool(args.comparison_origin):
         parser.error("Supply the comparison report and its GitHub run provenance together")
     try:
-        origin = {"repository": args.release_repository, "revision": args.release_revision,
-                  "run_id": args.release_run, "run_attempt": args.release_attempt,
-                  "workflow": ".github/workflows/release-candidate.yml"}
+        release_origin = origin(args.release_repository, WORKFLOW, args.release_revision,
+                                args.release_run, args.release_attempt, "release")
         settings = profile(args.profile)
         comparison = json.loads(args.comparison_origin.read_text(encoding="utf-8")) if args.comparison_origin else None
         receipt = prepare(args.packed, args.output, settings, args.pack_revision, args.pack_run,
-                          origin, args.reproduction, None, args.stable, comparison)
+                          release_origin, args.reproduction, None, args.stable, comparison)
     except (KeyError, TypeError, ValueError, OSError) as error:
         parser.exit(1, f"Release evidence failed: {error}\n")
     print(json.dumps(receipt, indent=2))

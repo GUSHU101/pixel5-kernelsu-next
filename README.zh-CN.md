@@ -24,13 +24,21 @@
 
 仅支持表中的设备和原厂固件。不要把产物用于其他机型、其他固件或锁定的 bootloader。
 
-## 构建
+## GitHub Actions 使用方式
 
-1. Fork 本仓库并启用 Actions。
-2. 打开 **Actions → Build Pixel 5 KernelSU Next → Run workflow**。
-3. 选择标准 profile `redfin-up1a-231105-001-b2`，或实验性 SUSFS profile `redfin-up1a-231105-001-b2-susfs`。
-4. 构建先离线校验 Manager 选择和内核接口契约，再执行源码检查、编译及原厂 ABI 校验。启用打包时，Android SDK 会验证选定的官方 APK。
-5. 从成功的 run 下载 `pixel5-<profile>-<run_number>`。
+打开 **Actions → Pixel 5 KernelSU Next → Run workflow**，选 `main`、`operation` 和 `profile`。标准版 profile 是 `redfin-up1a-231105-001-b2`，SUSFS 实验版加 `-susfs`。使用 Fork 构建时，先为该 Fork 启用 Actions。 [统一工作流](https://github.com/GUSHU101/pixel5-kernelsu-next/actions/workflows/pixel5.yml)
+
+| `operation` | 用途 | 需要填写 |
+| --- | --- | --- |
+| `build-and-pack`（默认） | 编译并打包可刷入的 boot | 选 profile，其余可留空 |
+| `build` | 仅编译内核并校验 ABI | 选 profile |
+| `pack` | 用已有内核重新打包 | `run_id` 填构建运行 ID |
+| `compare` | 比对同一提交和配置的两次独立构建 | `run_id` 和 `comparison_run_id` 填两个构建运行 ID |
+| `release` | 生成发布候选包 | `run_id` 填 `main` 的打包运行 ID，`publication` 默认只生成产物 |
+| `check` | 运行工具、工作流和管理器检查 | 使用默认值 |
+| `verify-manager` | 验证官方 Manager APK 签名、清单和 ARM64 UAPI | 使用默认值 |
+
+推送和 PR 会自动执行工具和 Manager 检查。成功构建产物名为 `pixel5-<profile>-<run_number>`，打包产物名为 `pixel5-packed-<profile>-<run_number>`。表里的运行 ID 使用运行页面地址中 `/runs/` 后面的数字。
 
 失败的构建会将已有的日志和报告另存为 `pixel5-diagnostics-…`。下载构建产物后，可运行 `python tools/artifact.py --artifact-dir <目录> --profile <配置名>` 检查完整性。
 
@@ -38,9 +46,9 @@
 
 ## 自动打包 boot
 
-在 **Build Pixel 5 KernelSU Next** 勾选 `pack_boot`，GitHub 会在同一次运行里完成编译、ABI 校验和 boot 打包。运行结束后，在 **Summary** 查看校验结果，从 **Artifacts** 下载输出。打包作业失败时，可以在 GitHub 选择 **Re-run failed jobs** 重试。
+选 `build-and-pack`，GitHub 会在同一次运行里完成编译、ABI 校验和 boot 打包。运行结束后，在 **Summary** 查看校验结果，从 **Artifacts** 下载输出。打包作业失败时，可以在 GitHub 选择 **Re-run failed jobs** 重试。
 
-如果已经有成功的构建，单独运行 **Pack Pixel 5 Boot Image**，填写 build run ID，并选择同一个 profile。两种方式都使用 GitHub 的 Ubuntu runner，可以从 Windows 浏览器操作。打包工作流会：
+如果已经有成功的构建，选 `pack`，在 `run_id` 填构建运行 ID，并使用同一个 profile。两种方式都使用 GitHub 的 Ubuntu runner，可以从 Windows 浏览器操作。打包会完成以下校验和准备工作。
 
 - 验证 build run 身份和产物清单；
 - 下载并校验固定 SHA-256 的官方 factory image；
@@ -77,7 +85,7 @@ python3 tools/verify_manager.py \
 
 ## 发布候选与复现验证
 
-在 **Prepare Pixel 5 Release Candidate** 选择成功的 `main` 打包 run。候选包要求默认官方 Manager `33355`，并包含 APK、UAPI、启动镜像和来源验证报告。启用 `create_draft` 可把候选包保存为 GitHub 预发布草稿。稳定版需要填写成功的复现比较 run ID、提交与该镜像和 APK 对应的真机报告，并显式启用 `publish_stable`。 [真机验收与原厂恢复记录格式](docs/validation.md#33314-device-acceptance)
+从 `main` 运行 `release`，将成功的 `main` 打包运行 ID 填入 `run_id`。候选包使用默认官方 Manager `33355`，包含 APK、UAPI、启动镜像和来源验证报告。`publication=draft` 保存 GitHub 预发布草稿。`publication=stable` 还需要填写成功的 `comparison_run_id`，并提交与该镜像和 APK 对应的完整真机验收记录。 [真机验收与原厂恢复记录格式](docs/validation.md#33314-device-acceptance)
 
 下载后将 `pixel5-boot-bundle.tar.gz`、`release-verification.json` 和 `SHA256SUMS.txt` 放在同一目录。Python 与 OpenSSL 可用时，可在 Windows 或 Linux 上复核压缩包、原厂 boot、AVB 和内部证据。实验版加 `--profile redfin-up1a-231105-001-b2-susfs`。
 
@@ -85,7 +93,7 @@ python3 tools/verify_manager.py \
 python tools/verify_release_archive.py --directory <目录>
 ```
 
-要验证二进制复现，在相同提交上分别用 `repro-a` 和 `repro-b` 启动构建，留空 `baseline_run_id` 并启用 `pack_boot`。两个 run 成功后，在 **Compare Independent Pixel 5 Builds** 提供两个 run ID。报告会列出内核、boot、符号表和其他关键文件的哈希，以及配置差异。
+要验证二进制复现，在相同提交执行两次 `build-and-pack`，分别选 `runner_slot=repro-a` 和 `repro-b`，并留空 `baseline_run_id`。两个 run 成功后，选 `compare` 并填写两个运行 ID，下载内核、boot、符号表和配置的比对报告。
 
 ## 本地快速检查
 

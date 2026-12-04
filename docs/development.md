@@ -2,7 +2,7 @@
 
 Compilation uses Linux x86_64 and Google's pinned clang-r416183b toolchain. The packer also works on macOS. Use a new empty build workspace for each build.
 
-Install the packages listed in `.github/workflows/build.yml`, then run from the project root:
+Install the packages listed in `.github/workflows/pixel5.yml`, then run from the project root:
 
 ```bash
 python3 tools/sync_sources.py --workspace .work/sources --jobs 4

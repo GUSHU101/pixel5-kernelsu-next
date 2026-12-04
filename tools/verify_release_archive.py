@@ -11,6 +11,7 @@ import tempfile
 import zlib
 from pathlib import Path
 
+from actions_artifact import WORKFLOW, origin
 from artifact import CHECKSUMS_NAME, verify_checksum_manifest
 from common import PROFILE_ID, profile
 from prepare_release import device_evidence_path, device_validation, release_evidence
@@ -102,16 +103,15 @@ def main(argv=None) -> None:
     if args.verified_attempt is not None and not args.current_workflow_run:
         parser.error("--verified-attempt requires --current-workflow-run")
     try:
-        origin = None
+        workflow_origin = None
         if args.current_workflow_run:
             current = int(os.environ["GITHUB_RUN_ATTEMPT"])
             attempt = current if args.verified_attempt is None else args.verified_attempt
             if not 0 < attempt <= current:
                 raise ValueError("The verified workflow attempt is outside the current run")
-            origin = {"repository": os.environ["GITHUB_REPOSITORY"], "revision": os.environ["GITHUB_SHA"],
-                      "run_id": int(os.environ["GITHUB_RUN_ID"]), "run_attempt": attempt,
-                      "workflow": ".github/workflows/release-candidate.yml"}
-        receipt = verify_archive(args.directory, profile(args.profile), origin, args.require_stable)
+            workflow_origin = origin(os.environ["GITHUB_REPOSITORY"], WORKFLOW, os.environ["GITHUB_SHA"],
+                                     int(os.environ["GITHUB_RUN_ID"]), attempt, "release")
+        receipt = verify_archive(args.directory, profile(args.profile), workflow_origin, args.require_stable)
     except (KeyError, TypeError, ValueError, OSError, EOFError, tarfile.TarError, zlib.error) as error:
         parser.exit(1, f"Release archive verification failed: {error}\n")
     print(f"Verified {receipt['profile']} release archive, boot SHA-256 {receipt['boot_sha256']}")

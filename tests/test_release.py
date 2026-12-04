@@ -13,13 +13,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from actions_artifact import LEGACY_BUILD, WORKFLOW, origin as workflow_record
 from artifact import verify_checksum_manifest
 from avb_boot import TEST_KEY, regenerate_footer, run_avb
 from common import digest, manager_lock, profile, replace_kernel
 from prepare_release import DEVICE_CHECKS, device_validation, main as release_main, prepare, verify_reproduction
 from test_baseline import cached_artifact, write_checksums
 from test_tools import boot_image
-from verify_packed import main as packed_main, verify_bundle
+from verify_packed import main as packed_main, verify_bundle, verify_provenance
 from verify_release_archive import ARCHIVE, RECEIPT, main as archive_main, verify_archive
 from verify_reproducibility import REPRODUCIBLE_FILES, compare_runs, main as reproducibility_main
 
@@ -36,6 +37,19 @@ def record(revision, run, workflow="build"):
 
 def write_json(path, data):
     path.write_text(json.dumps(data), encoding="utf-8")
+
+
+class WorkflowProvenanceTests(unittest.TestCase):
+    def test_unified_pack_retry_accepts_prior_successful_build_attempt(self):
+        build = workflow_record(REPOSITORY, WORKFLOW, SHA, RUN, 1, "build")
+        pack = workflow_record(REPOSITORY, WORKFLOW, SHA, RUN, 2, "pack")
+        verify_provenance({"build": build, "pack": pack}, SHA, SHA, RUN)
+        for bad_pack in (dict(pack, operation="compare"), dict(pack, revision=PACK_SHA), dict(pack, run_attempt=0)):
+            with self.subTest(pack=bad_pack), self.assertRaisesRegex(ValueError, "provenance"):
+                verify_provenance({"build": build, "pack": bad_pack}, SHA, None, RUN)
+        legacy = workflow_record(REPOSITORY, LEGACY_BUILD, SHA, RUN, 1, "build")
+        verify_provenance({"build": legacy, "pack": legacy}, SHA, SHA, RUN)
+        verify_provenance({"build": legacy, "pack": dict(pack, run_id=20)}, SHA, SHA, 20)
 
 
 @unittest.skipUnless(shutil.which("openssl"), "OpenSSL is required to exercise the full bundle gate")
@@ -215,7 +229,7 @@ class BundleTests(unittest.TestCase):
                         dict(origin, repository="other/repo"), None, device, False)
 
     def test_release_archive_recomputes_evidence_and_rejects_mismatched_sidecar(self):
-        origin = record("c" * 40, 40, "release-candidate")
+        origin = workflow_record(REPOSITORY, WORKFLOW, "c" * 40, 40, 1, "release")
         staged, release = self.root / "staged", self.root / "release"
         original = prepare(self.bundle, staged, self.settings, PACK_SHA, 20, origin, None, None, False)
         release.mkdir()
@@ -331,7 +345,7 @@ class ReproducibilityTests(unittest.TestCase):
             info = json.loads((a / "build-info.json").read_bytes())
             info.update(baseline_source={"kind": "fresh-build"}, build_environment={"clang": "fixture"})
             packed = {"builder_revision": SHA, "image_lz4_sha256": info["files"]["Image.lz4"],
-                      "boot_sha256": "a" * 64, "provenance": {"pack": record(SHA, RUN)},
+                      "boot_sha256": "a" * 64, "provenance": {"pack": record(SHA, RUN), "build": record(SHA, RUN)},
                       "selected_package_manager": 33355}
 
             def compare(info_b, bundle_b):

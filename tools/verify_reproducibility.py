@@ -23,8 +23,9 @@ def compare_runs(a_kernel: Path, a_boot: Path, b_kernel: Path, b_boot: Path,
     bundle_a = verify_bundle(a_boot, settings, expected_builder, first_run)
     bundle_b = verify_bundle(b_boot, settings, expected_builder, second_run)
     for kernel_path, boot_path, info, bundle in ((a_kernel, a_boot, a, bundle_a), (b_kernel, b_boot, b, bundle_b)):
+        provenance = bundle["provenance"]
         if (bundle["builder_revision"] != expected_builder
-                or bundle["provenance"]["pack"]["workflow"] != ".github/workflows/build.yml"
+                or provenance["pack"]["run_id"] != provenance["build"]["run_id"]
                 or bundle["image_lz4_sha256"] != info["files"]["Image.lz4"]
                 or digest(boot_path / "build-info.json") != digest(kernel_path / "build-info.json")
                 or not isinstance(info.get("build_environment"), dict) or not info["build_environment"]):

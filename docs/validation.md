@@ -22,7 +22,7 @@ Use the candidate's `device-validation.json` to record results for the exact boo
 | Hardware | Exercise Wi-Fi connections, Bluetooth, camera capture, calls and mobile data, audio, touch, sleep and wake. Record each result. |
 | Original boot recovery | Verify the supplied stock boot hash, restore that image to the recorded slot on the unlocked device, then verify a normal boot and stock behavior. Record the restored image SHA-256 and slot. |
 
-Commit the report as `validation/<profile>-<boot_sha256>.json`. Use `null` for pending checks, `false` for failures, and keep `hardware_tested` false until every check passes. The release workflow rechecks the image and APK hashes and requires a matching successful reproducibility report before accepting `publish_stable`.
+Commit the report as `validation/<profile>-<boot_sha256>.json`. Use `null` for pending checks, `false` for failures, and keep `hardware_tested` false until every check passes. The `release` operation rechecks the image and APK hashes and requires a matching successful reproducibility report for `publication=stable`.
 
 ## Historical device validation with kernel 33306 and Manager 33323
 

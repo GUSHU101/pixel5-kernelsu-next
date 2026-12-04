@@ -8,6 +8,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from actions_artifact import LEGACY_BUILD, LEGACY_PACK, matches_workflow
 from artifact import CHECKSUMS_NAME, verify_checksum_manifest
 from avb_boot import TEST_KEY, read_metadata, run_avb
 from common import (COMMIT_RE, PROFILE_ID, STOCK_EXPORT_COUNT, STOCK_VENDOR_MODULE_COUNT,
@@ -17,17 +18,19 @@ from common import (COMMIT_RE, PROFILE_ID, STOCK_EXPORT_COUNT, STOCK_VENDOR_MODU
 def verify_provenance(records: dict, builder: str, expected_packer: str | None,
                       expected_run_id: int | None) -> None:
     build, pack = records["build"], records["pack"]
-    build_workflow = ".github/workflows/build.yml"
     for record in (build, pack):
         if (not COMMIT_RE.fullmatch(record["revision"])
                 or type(record["run_id"]) is not int or record["run_id"] <= 0
                 or type(record["run_attempt"]) is not int or record["run_attempt"] <= 0
                 or not record["repository"]):
             raise ValueError("Invalid GitHub Actions provenance")
-    if (build["revision"] != builder or build["workflow"] != build_workflow
+    same_run = build["run_id"] == pack["run_id"]
+    if (build["revision"] != builder or not matches_workflow(build, "build", LEGACY_BUILD)
             or build["repository"] != pack["repository"]
-            or pack["workflow"] not in (build_workflow, ".github/workflows/pack.yml")
-            or (pack["workflow"] == build_workflow and build != pack)
+            or not matches_workflow(pack, "pack", LEGACY_BUILD, LEGACY_PACK)
+            or (pack["workflow"] == LEGACY_BUILD and not same_run)
+            or (same_run and (build["revision"] != pack["revision"] or build["workflow"] != pack["workflow"]
+                              or build["run_attempt"] > pack["run_attempt"]))
             or (expected_packer is not None and pack["revision"] != expected_packer)
             or (expected_run_id is not None and pack["run_id"] != expected_run_id)):
         raise ValueError("Build and pack provenance differ from the workflow runs")

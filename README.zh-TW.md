@@ -30,8 +30,8 @@
 ## GitHub Actions 使用方式
 
 1. Fork 此儲存庫，並在自己的 Fork 啟用 **Actions**。
-2. 開啟 **Actions → Build Pixel 5 KernelSU Next → Run workflow**。
-3. 選擇已驗證的 `redfin-up1a-231105-001-b2`，或實驗版 `redfin-up1a-231105-001-b2-susfs`，開始執行。
+2. 開啟 **Actions → Pixel 5 KernelSU Next → Run workflow**。
+3. 選擇 `build-and-pack` 一次完成建置和打包，或選 `build` 僅編譯。標準 profile 為 `redfin-up1a-231105-001-b2`，SUSFS 實驗版加 `-susfs`。
 4. 等待核心編譯與 ABI 檢查成功。
 5. 開啟成功的 run，在 **Artifacts** 下載所選 profile 對應的 `pixel5-<profile>-<run_number>`。
 
@@ -41,7 +41,7 @@
 
 SUSFS 產物另含 `ksu_susfs_arm64`、來源 lock 與 `pixel5-susfs-module-v1.5.5.zip`。先啟動相符的 SUSFS 核心，再安裝此免掛載模組。此 profile 停用 SUS_SU 與自動 overlayfs 偽裝；不能保證所有 App 都接受 root 或已解鎖裝置。
 
-啟動建置時勾選 `pack_boot`，即可在同一次 Actions run 完成編譯、打包與驗證。若打包失敗，可用 **Re-run failed jobs** 重試。若已有成功的建置，執行 **Pack Pixel 5 Boot Image**，填入 build run ID 並選擇相同 profile。打包工作會驗證建置 commit、產物雜湊、原廠模組 CRC、factory image 雜湊與重新產生的 AVB footer。
+若打包失敗，可用 **Re-run failed jobs** 重試。若已有成功的建置，選 `pack` 並填入 `run_id` 和相同 profile。同一入口也提供 `compare` 復現驗證、`release` 候選版、`check` 工具檢查和 `verify-manager` 管理器驗證。 [操作參數](README.zh-CN.md#github-actions-使用方式)
 
 boot 產物附有管理器驗證報告，包含官方 APK 下載網址與雜湊。可用 `manager_version` 指定目錄中的其他版本。安裝 Android SDK Build Tools 35.0.0 後，也能在本機執行相同的簽章與 Manifest 檢查：
 
