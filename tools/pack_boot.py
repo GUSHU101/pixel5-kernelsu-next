@@ -7,6 +7,7 @@ import json
 import shutil
 import struct
 import subprocess
+import tempfile
 from pathlib import Path
 
 from artifact import verify_release
@@ -47,6 +48,8 @@ def check_vendor_modules(vendor: bytes, symbols: dict[str, str], p: dict) -> int
 
 
 def pack(stock_dir: Path, artifact: Path, output: Path, p: dict) -> dict:
+    if output.exists() or output.is_symlink():
+        raise FileExistsError(f"Packing output directory already exists: {output}")
     info = verify_release(artifact, p)
     boot_path, vendor_path = stock_dir / "stock-boot.img", stock_dir / "stock-vendor_boot.img"
     for path, key in ((boot_path, "stock_boot_sha256"), (vendor_path, "stock_vendor_boot_sha256")):
@@ -64,10 +67,7 @@ def pack(stock_dir: Path, artifact: Path, output: Path, p: dict) -> dict:
     new_kernel, new_ramdisk = boot_parts(patched)
     if new_kernel != kernel or new_ramdisk != boot_parts(stock)[1]:
         raise ValueError("Boot round-trip verification failed")
-    output.mkdir(parents=True, exist_ok=False)
     name = f"boot-{p['id']}-ksun.img"
-    target = output / name
-    target.write_bytes(patched)
     report = {"profile": p["id"], "firmware": p["firmware"], "output": name,
               "sha256": hashlib.sha256(patched).hexdigest(),
               "stock_boot_sha256": p["stock_boot_sha256"],
@@ -78,11 +78,19 @@ def pack(stock_dir: Path, artifact: Path, output: Path, p: dict) -> dict:
               "stock_module_count_checked": count, "ramdisk_preserved": True,
               "vendor_boot_preserved": True, "original_avb_metadata_removed": True,
               "hardware_tested": info["hardware_tested"], **avb_report}
-    report_path = output / "packing-report.json"
-    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    (output / "SHA256SUMS.txt").write_text(
-        f"{report['sha256']}  {name}\n{digest(report_path)}  {report_path.name}\n",
-        encoding="ascii")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".pixel5-pack-", dir=output.parent) as temporary:
+        stage = Path(temporary) / "packed"
+        stage.mkdir()
+        (stage / name).write_bytes(patched)
+        report_path = stage / "packing-report.json"
+        report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        (stage / "SHA256SUMS.txt").write_text(
+            f"{report['sha256']}  {name}\n{digest(report_path)}  {report_path.name}\n",
+            encoding="ascii")
+        if output.exists() or output.is_symlink():
+            raise FileExistsError(f"Packing output directory already exists: {output}")
+        stage.rename(output)
     return report
 
 

@@ -231,20 +231,56 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Download official factory image
+      - name: Identify the pinned stock image cache
         if: inputs.operation != 'build'
+        id: stock_key
         run: |
-          FACTORY_URL=$(python3 tools/factory.py --profile "$PROFILE" --url)
-          curl --fail --location \
-            --proto '=https' \
-            --retry 3 \
-            "$FACTORY_URL" \
-            --output factory.zip
+          key=$(python3 tools/factory.py --profile "$PROFILE" --cache-key)
+          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
 
-      - name: Extract stock images
+      - name: Restore stock boot and vendor boot cache
         if: inputs.operation != 'build'
+        id: stock_cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: stock
+          key: ${{ steps.stock_key.outputs.key }}
+
+      - name: Verify cached stock images or extract the official factory image
+        if: inputs.operation != 'build'
+        id: stock_images
+        env:
+          CACHE_HIT: ${{ steps.stock_cache.outputs.cache-hit }}
         run: |
-          python3 tools/factory.py --profile "$PROFILE" --archive factory.zip --output-dir stock
+          set -euo pipefail
+          if [[ "$CACHE_HIT" == true ]]; then
+            if python3 tools/factory.py --profile "$PROFILE" --verify-dir stock; then
+              echo 'source=cache' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo '::warning::Stock image cache failed verification. Downloading the pinned Google factory archive.'
+          fi
+          if [[ -e stock || -L stock ]]; then
+            mv -T -- stock "$RUNNER_TEMP/pixel5-stock-rejected"
+          fi
+          factory_url=$(python3 tools/factory.py --profile "$PROFILE" --url)
+          factory_archive=$(mktemp "$RUNNER_TEMP/pixel5-factory.XXXXXXXX.zip")
+          trap 'rm -f -- "$factory_archive"' EXIT
+          curl --fail --location \
+            --proto '=https' --proto-redir '=https' \
+            --retry 3 --connect-timeout 20 --max-time 600 \
+            "$factory_url" --output "$factory_archive"
+          python3 tools/factory.py --profile "$PROFILE" --archive "$factory_archive" --output-dir stock
+          echo 'source=google' >> "$GITHUB_OUTPUT"
+
+      - name: Save verified stock boot and vendor boot
+        if: inputs.operation != 'build' && steps.stock_cache.outputs.cache-hit != 'true' && steps.stock_images.outputs.source == 'google'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: stock
+          key: ${{ steps.stock_key.outputs.key }}
 
       - name: Pack and validate boot image
         if: inputs.operation != 'build'
@@ -327,6 +363,7 @@ jobs:
         if: inputs.operation != 'build'
         env:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+          STOCK_SOURCE: ${{ steps.stock_images.outputs.source }}
         run: |
           python3 - <<'PY'
           import json
@@ -339,6 +376,7 @@ jobs:
               summary.write("## Pixel 5 boot image\n\n")
               summary.write(f"- Profile: {report['profile']}\n")
               summary.write(f"- Builder revision: {report['builder_revision']}\n")
+              summary.write(f"- Stock images verified from: {os.environ['STOCK_SOURCE']}\n")
               summary.write(f"- Stock modules verified: {report['stock_module_count_checked']}\n")
               summary.write(f"- AVB signature verified: {report['avb_signature_verified']}\n")
               summary.write(f"- [Official Manager {manager['version_code']}]({manager['official_apk_url']}) "

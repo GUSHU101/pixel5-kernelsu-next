@@ -224,7 +224,13 @@ class AvbTests(unittest.TestCase):
             write_checksums(artifact)
             output = root / "packed"
             with patch("pack_boot.check_vendor_modules", return_value=1):
+                with patch("pack_boot.json.dumps", side_effect=OSError("report could not be written")):
+                    with self.assertRaisesRegex(OSError, "report could not be written"):
+                        pack(stock, artifact, output, p)
+                self.assertEqual({entry.name for entry in root.iterdir()}, {"kernel", "stock"})
                 report = pack(stock, artifact, output, p)
+                with self.assertRaises(FileExistsError):
+                    pack(stock, artifact, output, p)
             verify_checksum_manifest(output, {report["output"], "packing-report.json"})
             self.assertEqual(report["input_kernel_sha256"], digest(artifact / "Image.lz4"))
             self.assertEqual(report["builder_revision"], info["builder_revision"])
