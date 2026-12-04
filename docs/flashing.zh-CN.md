@@ -1,304 +1,228 @@
 # Pixel 5 用 Windows CMD 刷入 KernelSU Next 33314
 
-本教程适用于 **Pixel 5（`redfin`）、Google 原厂 Android 14 `UP1A.231105.001.B2`、已解锁 Bootloader**。使用标准版 KernelSU Next `33314`（上游 `465490a`）和官方 Manager `33355`（v3.4.2）。这个标准版候选镜像已在一台 Pixel 5 上验证临时启动、三次正常开机和原厂 boot 恢复。 [真机验证记录](validation.md)
+适用于 **Pixel 5（`redfin`）、Google 原厂 Android 14 `UP1A.231105.001.B2`、已解锁 Bootloader**。使用标准版 KernelSU Next `33314` 和官方 Manager `33355`（v3.4.2）。该标准镜像已在 Pixel 5 上验证临时启动、正常重启和原厂 boot 恢复。 [真机验证记录](validation.md)
 
-按 **Win + R**，输入 `cmd /d /v:off` 并回车，在同一个「命令提示符」窗口按小节操作。手机在 Android 系统中时用 `adb.exe`，进入 Bootloader 后用 `fastboot.exe`。先备份照片、文件和应用数据，使用可靠的数据线直连电脑。正式刷入只写当前槽位的 boot 分区，请保留原厂镜像和刷入记录。修改后的镜像使用 AVB 测试签名，使用期间应保持 Bootloader 解锁。 [Android 启动验证与设备状态](https://source.android.com/docs/security/features/verifiedboot/device-state)
+ADB 在 Android 开机时识别手机、安装 APK、重启到 Bootloader。Bootloader 中用 Fastboot 临时启动或写入 boot 分区。下文的命令可直接在 **Windows 命令提示符（CMD）** 中执行。
 
-按命令块逐段粘贴到 CMD，保留 `for /f` 命令中的单个 `%`。遇到 `set /p` 提示，先输入要求的值并回车，再粘贴下一段。
+先备份数据，使用数据线直连电脑，只连接目标 Pixel 5，并关闭模拟器和其他 ADB 连接。Bootloader 仍锁定时，先按 Google 官方流程解锁，确认解锁会清空数据。使用修改版 boot 期间保持解锁。 [Bootloader 解锁说明](https://source.android.com/docs/core/architecture/bootloader/locking_unlocking) · [Android 启动验证](https://source.android.com/docs/security/features/verifiedboot/device-state)
 
-如果 Bootloader 仍锁定，请先备份并按 Google 官方流程解锁。**确认解锁会清空手机数据**。解锁完成后重新进入系统，设置 USB 调试，再核对本教程要求的固件版本。若设备的 OEM 解锁选项不可用，请先确认该手机能否按官方流程解锁。 [Google 的 Bootloader 解锁说明](https://source.android.com/docs/core/architecture/bootloader/locking_unlocking)
+## 1. 下载文件并打开 CMD
 
-## 1. 下载工具和文件
+1. 在下载目录新建 `Pixel5-33314`，把 Google Windows Platform-Tools 解压到里面的 `platform-tools` 目录。 [Platform-Tools](https://developer.android.com/tools/releases/platform-tools)
+2. 从成功的 Actions 运行下载标准版 `pixel5-packed-…` ZIP。将 ZIP 直接解压进 `Pixel5-33314\candidate`。如果产物已过期，在工作流中选 `main`、`build-and-pack` 和 `redfin-up1a-231105-001-b2`，Manager 留空，然后下载新运行的 `pixel5-packed-…`。 [标准版打包运行](https://github.com/GUSHU101/pixel5-kernelsu-next/actions/runs/47353341545) · [运行工作流](https://github.com/GUSHU101/pixel5-kernelsu-next/actions/workflows/pixel5.yml)
+3. 下载官方 Manager APK，放在 `Pixel5-33314` 根目录。 [Manager 33355 APK](https://github.com/KernelSU-Next/KernelSU-Next/releases/download/v3.4.2/KernelSU_Next_v3.4.2_33355-release.apk)
 
-在下载目录新建 `Pixel5-33314` 文件夹。将 Google Windows Platform-Tools 解压到其中的 `platform-tools` 子目录，确认里面有 `adb.exe` 和 `fastboot.exe`。Windows 识别不到 USB 接口时可安装 Google USB 驱动。 [Platform-Tools](https://developer.android.com/tools/releases/platform-tools) · [Google USB 驱动](https://developer.android.com/studio/run/win-usb)
-
-登录 GitHub 后，可以下载已验证的 `release-candidate-attempt-2`，把外层 ZIP 里的三个文件放入 `Pixel5-33314`。再把官方 Manager APK 下载到同一目录。 [标准版候选包](https://github.com/GUSHU101/pixel5-kernelsu-next/actions/runs/47217035531/artifacts/15777828757) · [Manager 33355 APK](https://github.com/KernelSU-Next/KernelSU-Next/releases/download/v3.4.2/KernelSU_Next_v3.4.2_33355-release.apk)
+目录应如下。保留 Platform-Tools 解压出来的全部文件。
 
 ```text
 Pixel5-33314/
 ├── platform-tools/
 │   ├── adb.exe
 │   └── fastboot.exe
-├── pixel5-boot-bundle.tar.gz
-├── release-verification.json
-├── SHA256SUMS.txt
+├── candidate/
+│   ├── boot-redfin-up1a-231105-001-b2-ksun.img
+│   └── stock-boot.img
 └── KernelSU_Next_v3.4.2_33355-release.apk
 ```
 
-也可以直接用 Actions 的 `pixel5-packed-…` ZIP。已有运行的产物过期时，在 **Pixel 5 KernelSU Next → Run workflow** 选择 `main`、`build-and-pack` 和标准配置 `redfin-up1a-231105-001-b2`，Manager 留空使用 `33355`。运行成功后将打包 ZIP 解压到 `Pixel5-33314\candidate`，确保两个 `.img` 文件直接在 `candidate` 内。接下来执行第 2 节的 CMD 设置，再做「核对两个镜像和 APK」。 [统一工作流](https://github.com/GUSHU101/pixel5-kernelsu-next/actions/workflows/pixel5.yml)
-
-## 2. 校验候选包和恢复文件
-
-如果文件放在其他位置，把第一行改成实际目录。路径里有空格时，保留所有双引号。两条版本命令都应正常输出。
+在资源管理器打开 `platform-tools` 文件夹，点击地址栏，输入 `cmd` 并回车。后面的命令都在这个 CMD 窗口里运行。先确认两个工具能启动。
 
 ```bat
-set "KIT=%USERPROFILE%\Downloads\Pixel5-33314"
-cd /d "%KIT%"
-set "ADB=%KIT%\platform-tools\adb.exe"
-set "FASTBOOT=%KIT%\platform-tools\fastboot.exe"
-set "PATCHED=%KIT%\candidate\boot-redfin-up1a-231105-001-b2-ksun.img"
-set "STOCK=%KIT%\candidate\stock-boot.img"
-set "APK=%KIT%\KernelSU_Next_v3.4.2_33355-release.apk"
-set "RECORD=%KIT%\flash-target.json"
-set "PATCHED_SHA=271edc58a60b4ed568ec091e6671c9f9e4888b5833a7465b79e940afd1b74517"
-set "STOCK_SHA=e2ce2f175d3443218c2d2a01906719931ad97ec839df8181df47ea780d96f6ea"
-set "APK_SHA=774a5511f7034a4930e881114e202319cbdc34c5aaaa5c7c6b6d2902364e4c58"
-"%ADB%" version
-"%FASTBOOT%" --version
+adb version
+fastboot --version
 ```
 
-**使用 `.tar.gz` 候选包时**，用 `certutil` 计算归档和验证报告的 SHA-256，与 `SHA256SUMS.txt` 中对应文件名的哈希逐项比较。每个文件应在清单中出现一次，两项都相符才能解压。也可用仓库里的归档验证器复核发布包。 [归档验证说明](development.md) · [Microsoft CertUtil 说明](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/certutil#-hashfile)
+如果你下载的是 `release-candidate`，外层 ZIP 里会有 `pixel5-boot-bundle.tar.gz`、`release-verification.json` 和 `SHA256SUMS.txt`。将这三个文件放入 `Pixel5-33314` 根目录，用下面的命令分别校验。 [发布候选包示例](https://github.com/GUSHU101/pixel5-kernelsu-next/actions/runs/47353583161) · [归档验证说明](development.md)
 
 ```bat
-type "%KIT%\SHA256SUMS.txt"
-certutil -hashfile "%KIT%\pixel5-boot-bundle.tar.gz" SHA256
-certutil -hashfile "%KIT%\release-verification.json" SHA256
+type "..\SHA256SUMS.txt"
+certutil -hashfile "..\pixel5-boot-bundle.tar.gz" SHA256
+certutil -hashfile "..\release-verification.json" SHA256
 ```
 
-使用新的 `candidate` 目录解压。如果同名目录已存在，先将它改名，再执行解压命令。
+两项 SHA-256 分别与清单里的对应值一致后，解压到新的 `candidate` 目录。使用 `pixel5-packed-…` ZIP 的读者直接进入第 2 节。
 
 ```bat
-mkdir "%KIT%\candidate" && tar.exe -xzf "%KIT%\pixel5-boot-bundle.tar.gz" -C "%KIT%\candidate"
+mkdir "..\candidate" && tar.exe -xzf "..\pixel5-boot-bundle.tar.gz" -C "..\candidate"
 ```
 
-**核对两个镜像和 APK。** 以下命令适用于候选包和直接解压的打包 ZIP。三项应分别显示 `Patched boot SHA-256 OK`、`Stock boot SHA-256 OK` 和 `Manager APK SHA-256 OK`。如有文件缺失或哈希不匹配，先检查下载来源和配置，再进行手机操作。
+## 2. 校验镜像和 APK
+
+在同一个 CMD 窗口运行以下三条命令。对照表格逐项核对，哈希不符或文件缺失时先停止刷入。 [Microsoft CertUtil 说明](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/certutil#-hashfile)
 
 ```bat
-certutil -hashfile "%PATCHED%" SHA256 | findstr /i /x /l /c:"%PATCHED_SHA%" && echo Patched boot SHA-256 OK || echo Patched boot SHA-256 FAILED
-certutil -hashfile "%STOCK%" SHA256 | findstr /i /x /l /c:"%STOCK_SHA%" && echo Stock boot SHA-256 OK || echo Stock boot SHA-256 FAILED
-certutil -hashfile "%APK%" SHA256 | findstr /i /x /l /c:"%APK_SHA%" && echo Manager APK SHA-256 OK || echo Manager APK SHA-256 FAILED
+certutil -hashfile "..\candidate\boot-redfin-up1a-231105-001-b2-ksun.img" SHA256
+certutil -hashfile "..\candidate\stock-boot.img" SHA256
+certutil -hashfile "..\KernelSU_Next_v3.4.2_33355-release.apk" SHA256
 ```
 
-## 3. 用 ADB 核对手机和当前槽位
-
-手机正常开机后，在 **设置 → 关于手机** 连点版本号开启开发者选项，再到 **设置 → 系统 → 开发者选项** 打开 USB 调试。连接电脑，解锁屏幕并确认 USB 调试授权。下方命令会提示你输入目标 Pixel 5 的 USB 序列号，复制 `adb devices -l` 那一行的第一列，设备状态应为 `device`。 [ADB 连接说明](https://developer.android.com/tools/adb)
-
-```bat
-"%ADB%" devices -l
-set "SERIAL="
-set /p "SERIAL=Pixel 5 USB serial? "
-```
-
-下面的命令会校验状态、机型、固件指纹和锁定状态，然后显示当前槽位。只有看到 `ANDROID_OK=1` 和有效的槽位后缀才继续。
-
-```bat
-set "ANDROID_OK="
-set "ADB_STATE="
-set "DEVICE="
-set "FINGERPRINT="
-set "FLASH_LOCKED="
-set "ANDROID_SLOT="
-if defined SERIAL (
-  for /f "delims=" %A in ('""%ADB%" -s "%SERIAL%" get-state"') do @set "ADB_STATE=%A"
-  for /f "delims=" %A in ('""%ADB%" -s "%SERIAL%" shell getprop ro.product.device"') do @set "DEVICE=%A"
-  for /f "delims=" %A in ('""%ADB%" -s "%SERIAL%" shell getprop ro.build.fingerprint"') do @set "FINGERPRINT=%A"
-  for /f "delims=" %A in ('""%ADB%" -s "%SERIAL%" shell getprop ro.boot.flash.locked"') do @set "FLASH_LOCKED=%A"
-  for /f "delims=" %A in ('""%ADB%" -s "%SERIAL%" shell getprop ro.boot.slot_suffix"') do @set "ANDROID_SLOT=%A"
-)
-if "%ADB_STATE%"=="device" if "%DEVICE%"=="redfin" if "%FINGERPRINT%"=="google/redfin/redfin:14/UP1A.231105.001.B2/11260668:user/release-keys" if "%FLASH_LOCKED%"=="0" set "ANDROID_OK=1"
-set ANDROID_OK
-set ANDROID_SLOT
-```
-
-| 检查项 | 预期值 |
+| 文件 | 预期 SHA-256 |
 | --- | --- |
-| ADB 状态 | `device` |
+| 标准版修改 boot | `271edc58a60b4ed568ec091e6671c9f9e4888b5833a7465b79e940afd1b74517` |
+| 原厂 `stock-boot.img` | `e2ce2f175d3443218c2d2a01906719931ad97ec839df8181df47ea780d96f6ea` |
+| 官方 Manager 33355 APK | `774a5511f7034a4930e881114e202319cbdc34c5aaaa5c7c6b6d2902364e4c58` |
+
+## 3. 用 ADB 确认手机和槽位
+
+在手机的 **设置 → 系统 → 开发者选项** 打开 USB 调试。首次连接时，解锁屏幕并允许这台电脑调试。`adb devices -l` 应只列出目标 Pixel 5，状态为 `device`。记下第一列序列号。 [ADB 连接说明](https://developer.android.com/tools/adb)
+
+```bat
+adb devices -l
+adb shell getprop ro.product.device
+adb shell getprop ro.build.fingerprint
+adb shell getprop ro.boot.flash.locked
+adb shell getprop ro.boot.slot_suffix
+```
+
+| 检查项 | 预期输出 |
+| --- | --- |
 | 机型 | `redfin` |
-| 固件指纹 | `google/redfin/redfin:14/UP1A.231105.001.B2/11260668:user/release-keys` |
+| 原厂固件指纹 | `google/redfin/redfin:14/UP1A.231105.001.B2/11260668:user/release-keys` |
 | Bootloader 锁定状态 | `0`（已解锁） |
-| 当前槽位后缀 | `_a` 或 `_b` |
+| 当前槽位后缀 | `_a` 或 `_b`，记下这个值 |
 
-输入上面槽位的字母。`_a` 输入 `a`，`_b` 输入 `b`。最后一条应显示相应的 `boot_a` 或 `boot_b`。
+## 4. 临时启动并验证 Manager
+
+上面的检查都通过后，用 ADB 进入 Bootloader。
 
 ```bat
-set "SLOT="
-set "PARTITION="
-set /p "SLOT=Current Android slot (a or b)? "
+adb reboot bootloader
 ```
 
+等手机出现 Fastboot 界面，再运行下面的命令。`fastboot devices` 应只显示前面记下的手机序列号。确认 `is-userspace: no`、`product: redfin`、`unlocked: yes`。`current-slot` 应与 Android 中记下的槽位一致。 [Android A/B 槽说明](https://source.android.com/docs/core/ota/ab/ab_implement)
+
 ```bat
-if defined ANDROID_OK if "%SLOT%"=="a" if "%ANDROID_SLOT%"=="_a" set "PARTITION=boot_a"
-if defined ANDROID_OK if "%SLOT%"=="b" if "%ANDROID_SLOT%"=="_b" set "PARTITION=boot_b"
-set PARTITION
+fastboot devices
+fastboot getvar is-userspace
+fastboot getvar product
+fastboot getvar unlocked
+fastboot getvar current-slot
 ```
 
-## 4. 用 Fastboot 临时启动并验证 Manager
-
-用 ADB 重启进入 Bootloader。等手机屏幕显示 Fastboot 界面，再执行第二组命令。
+用这条命令临时启动。它从电脑加载镜像，手机上的 boot 分区会保留原来的内容。
 
 ```bat
-set "BOOTLOADER_OK="
-if defined PARTITION "%ADB%" -s "%SERIAL%" reboot bootloader
+fastboot boot "..\candidate\boot-redfin-up1a-231105-001-b2-ksun.img"
 ```
 
+等待 Android 完全开机并解锁屏幕。下方结果应依次显示手机已连接、`1`、`Enforcing`，以及 `CONFIG_KSU=y` 和 `CONFIG_KSU_MANUAL_HOOK=y`。
+
 ```bat
-"%FASTBOOT%" devices
-set "BOOTLOADER_OK="
-if defined SERIAL (
-  ("%FASTBOOT%" -s "%SERIAL%" getvar is-userspace 2>&1 | findstr /x /r /c:" *is-userspace: *no *" /c:" *(bootloader) *is-userspace: *no *") && ("%FASTBOOT%" -s "%SERIAL%" getvar product 2>&1 | findstr /x /r /c:" *product: *redfin *" /c:" *(bootloader) *product: *redfin *") && ("%FASTBOOT%" -s "%SERIAL%" getvar unlocked 2>&1 | findstr /x /r /c:" *unlocked: *yes *" /c:" *(bootloader) *unlocked: *yes *") && set "BOOTLOADER_OK=1"
-)
-set BOOTLOADER_OK
-"%FASTBOOT%" -s "%SERIAL%" getvar current-slot
+adb devices
+adb shell getprop sys.boot_completed
+adb shell getenforce
+adb shell "zcat /proc/config.gz | grep -E '^CONFIG_KSU(=|_MANUAL_HOOK=)'"
 ```
 
-序列号应和 ADB 中的一致。看到 `BOOTLOADER_OK=1` 表示模式、机型和解锁检查通过。活动槽位也应与第 3 节一致。都符合才执行临时启动。下面这条命令还会核对当前槽位和镜像 SHA-256。 [Android Fastboot 与 A/B 槽位说明](https://source.android.com/docs/core/ota/ab/ab_implement)
+安装已校验的 Manager APK，看到 `Success` 后在手机上打开 Manager。
 
 ```bat
-if defined SERIAL if defined BOOTLOADER_OK if defined PARTITION (
-  ("%FASTBOOT%" -s "%SERIAL%" getvar current-slot 2>&1 | findstr /x /r /c:" *current-slot: *%SLOT% *" /c:" *(bootloader) *current-slot: *%SLOT% *") && (certutil -hashfile "%PATCHED%" SHA256 | findstr /i /x /l /c:"%PATCHED_SHA%") && "%FASTBOOT%" -s "%SERIAL%" boot "%PATCHED%"
-)
+adb install -r "..\KernelSU_Next_v3.4.2_33355-release.apk"
 ```
 
-等待 Android 完全开机并解锁屏幕，再做下列检查。`sys.boot_completed` 应返回 `1`，`getenforce` 应显示 `Enforcing`，内核配置应包含 `CONFIG_KSU=y` 和 `CONFIG_KSU_MANUAL_HOOK=y`。
+首页应显示 **工作中（Working）**、内核 **`33314-5`**、管理器 **v3.4.2（`33355-5`）**、Hook **`Manual`**。如需验证 Root，可在 Manager 中给 **Shell（`com.android.shell`）** 授权，再运行下方命令。看到 `uid=0(root)` 后，可在同一页面撤销授权。 [Manager 兼容性记录](manager-33355.md)
 
 ```bat
-"%ADB%" devices -l
-"%ADB%" -s "%SERIAL%" shell getprop sys.boot_completed
-"%ADB%" -s "%SERIAL%" shell getenforce
-"%ADB%" -s "%SERIAL%" shell "zcat /proc/config.gz | grep -E '^CONFIG_KSU(=|_MANUAL_HOOK=)'"
+adb shell "su -c id"
 ```
 
-上述结果都符合后，安装已校验的官方 APK。ADB 应显示 `Success`。
+只想临时试用时，运行 `adb reboot` 就会用原先保存的 boot 正常重启。确认临时启动和 Manager 检查都成功后，可以继续正式刷入。
+
+## 5. 正式刷入当前槽位
+
+从临时启动的 Android 进入 Bootloader。等手机进入 Fastboot，再重复第 4 节的 Fastboot 检查。如果活动槽位跟第 3 节记下的不一致，先回到 Android 重新核对。
 
 ```bat
-(certutil -hashfile "%APK%" SHA256 | findstr /i /x /l /c:"%APK_SHA%") && "%ADB%" -s "%SERIAL%" install -r "%APK%"
+adb reboot bootloader
 ```
 
-打开 Manager，首页应显示 **工作中（Working）**、内核 **`33314-5`**、管理器 **v3.4.2（`33355-5`）** 和 Hook **`Manual`**。若仍显示未安装或版本不符，先处理临时启动问题。若安装时出现签名冲突或版本降级提示，先核对手机已装 Manager 的来源、版本及需要保留的数据。 [Manager 兼容性记录](manager-33355.md)
-
-如需验证 Root，在 Manager 超级用户页面找到 **Shell（`com.android.shell`）**，手动授权后执行下列命令，应看到 `uid=0(root)`。测试完可撤销授权，复跑时应无法取得 Root。
+刷入前保存设备和槽位记录。如果已有 `flash-target.txt`，先确认旧记录对应的手机状态，再将它改名保存。运行以下命令，确认记录中的序列号和 `current-slot` 正确。
 
 ```bat
-"%ADB%" -s "%SERIAL%" shell "su -c id"
+fastboot devices > "..\flash-target.txt"
+fastboot getvar current-slot >> "..\flash-target.txt" 2>&1
+type "..\flash-target.txt"
 ```
 
-只想临时试用的话，运行 `"%ADB%" -s "%SERIAL%" reboot` 即可回到原先槽位保存的 boot。想持续使用 33314 时，再进行下一节。
+**只执行对应当前槽位的一组。** `current-slot: a` 对应 `boot_a`，`current-slot: b` 对应 `boot_b`。第一条记录分区名，第二条写入镜像。
 
-## 5. 正式刷入已验证的当前槽位
-
-确认临时启动、Manager 状态和原厂镜像校验都通过。先用 ADB 进入 Bootloader，再重复第 4 节的 Fastboot 检查。若活动槽位和第 3 节不一致，暂缓刷入并核对固件。已存在 `flash-target.json` 时，确认它对应的手机状态，再将旧记录改名保存。
+当前槽位是 **a** 时执行
 
 ```bat
-set "BOOTLOADER_OK="
-if defined PARTITION "%ADB%" -s "%SERIAL%" reboot bootloader
+echo partition=boot_a>> "..\flash-target.txt"
+fastboot flash boot_a "..\candidate\boot-redfin-up1a-231105-001-b2-ksun.img"
 ```
 
-确认设备和槽位后执行下面这一组。提示输入确认值时，输入第 3 节确定的 `boot_a` 或 `boot_b`。程序会再核对槽位与两个镜像的哈希，在写入前保存 `flash-target.json`。保留它，自动切槽后也能查到原来写入的分区。
+当前槽位是 **b** 时执行
 
 ```bat
-set "CONFIRM="
-set "FLASH_OK="
-if defined BOOTLOADER_OK if defined PARTITION if not exist "%RECORD%" set /p "CONFIRM=Type %PARTITION% to flash the modified boot: "
+echo partition=boot_b>> "..\flash-target.txt"
+fastboot flash boot_b "..\candidate\boot-redfin-up1a-231105-001-b2-ksun.img"
 ```
 
+看到 `Writing 'boot_a' … OKAY` 或 `Writing 'boot_b' … OKAY` 后重启。若显示 `FAILED`，保留记录，停在 Fastboot 检查错误。
+
 ```bat
-set "FLASH_READY="
-if defined SERIAL if defined BOOTLOADER_OK if defined PARTITION if "%CONFIRM%"=="%PARTITION%" if not exist "%RECORD%" set "FLASH_READY=1"
-if defined FLASH_READY (
-  ("%FASTBOOT%" -s "%SERIAL%" getvar current-slot 2>&1 | findstr /x /r /c:" *current-slot: *%SLOT% *" /c:" *(bootloader) *current-slot: *%SLOT% *") || set "FLASH_READY="
-)
-if defined FLASH_READY (
-  (certutil -hashfile "%PATCHED%" SHA256 | findstr /i /x /l /c:"%PATCHED_SHA%") || set "FLASH_READY="
-)
-if defined FLASH_READY (
-  (certutil -hashfile "%STOCK%" SHA256 | findstr /i /x /l /c:"%STOCK_SHA%") || set "FLASH_READY="
-)
-if defined FLASH_READY (
-  (> "%RECORD%" echo {"serial":"%SERIAL%","firmware":"UP1A.231105.001.B2","partition":"%PARTITION%","stock_sha256":"%STOCK_SHA%"}) && "%FASTBOOT%" -s "%SERIAL%" flash "%PARTITION%" "%PATCHED%" && set "FLASH_OK=1"
-)
-if not defined FLASH_OK echo Flash did not complete. Check slot, checksums, confirmation and Fastboot output.
+fastboot reboot
 ```
 
-等 Fastboot 显示 `Writing 'boot_a' … OKAY` 或 `Writing 'boot_b' … OKAY`，再执行重启。如果报错，保留刷入记录并按第 6 节排查。手机正在写入时请保持 USB 连接。
+手机完全开机后检查以下输出。`sys.boot_completed` 应返回 `1`，槽位应与刷入时一致，SELinux 应显示 `Enforcing`，Manager 应仍显示 **工作中**。
 
 ```bat
-if defined FLASH_OK "%FASTBOOT%" -s "%SERIAL%" reboot
-```
-
-手机完全开机后，检查开机状态、槽位和 SELinux。Manager 应仍显示 **工作中**。这些结果与临时启动一致时，可以再正常重启一次。
-
-```bat
-"%ADB%" -s "%SERIAL%" shell getprop sys.boot_completed
-"%ADB%" -s "%SERIAL%" shell getprop ro.boot.slot_suffix
-"%ADB%" -s "%SERIAL%" shell getenforce
+adb shell getprop sys.boot_completed
+adb shell getprop ro.boot.slot_suffix
+adb shell getenforce
 ```
 
 ## 6. 刷回原厂 boot
 
-需要退出 Root 或正式刷入后无法开机时，恢复第 5 节**实际写入的分区**。如果关闭过 CMD，先重做第 2 节开头的路径设置，再查看刷入记录。旧版教程生成的 `flash-target.json` 也可用同一条命令查看。
+重新从 `platform-tools` 文件夹打开 CMD，先看原有刷入记录并重新校验 `stock-boot.img`。旧版教程写入的是 `flash-target.json`，可改用 `type "..\flash-target.json"` 查看其中的 `serial` 和 `partition`。
 
 ```bat
-type "%RECORD%"
+type "..\flash-target.txt"
+certutil -hashfile "..\candidate\stock-boot.img" SHA256
 ```
 
-确认记录中的 `firmware` 是 `UP1A.231105.001.B2`，`stock_sha256` 与第 2 节的 `STOCK_SHA` 一致。按记录输入 `serial` 和 `partition`。即使手机后来自动切槽，恢复目标也按记录填写。
+Android 可以开机时执行 `adb reboot bootloader`。若无法开机，先关机，再同时按住**音量减和电源键**进入 Fastboot。重复第 4 节的 Fastboot 检查并确认序列号与刷入记录一致。 [Pixel 5 Fastboot 按键](https://source.android.com/docs/setup/reference/fastboot-keys)
+
+**按原刷入记录选择恢复命令。** 手机自动切槽后，仍应恢复此前实际写入的分区。记录是 **a** 或 **boot_a** 时执行
 
 ```bat
-set "SERIAL="
-set "BOOTLOADER_OK="
-set "RESTORE_PARTITION="
-set "RESTORE_SLOT="
-set /p "SERIAL=USB serial from flash-target.json? "
+fastboot flash boot_a "..\candidate\stock-boot.img"
 ```
+
+记录是 **b** 或 **boot_b** 时执行
 
 ```bat
-set /p "RESTORE_PARTITION=Partition from flash-target.json (boot_a or boot_b)? "
+fastboot flash boot_b "..\candidate\stock-boot.img"
 ```
+
+看到原厂 boot 写入 `OKAY` 后，运行 `fastboot reboot`。如果手机已自动切槽，这条命令会重启到当前活动槽。要验证刚恢复的槽，先确认该槽仍对应相同的原厂固件，再按记录执行 `fastboot set_active a` 或 `fastboot set_active b`，看到 `OKAY` 后执行 `fastboot reboot`。 [Android A/B 槽管理](https://source.android.com/docs/core/ota/ab/ab_implement)
 
 ```bat
-if "%RESTORE_PARTITION%"=="boot_a" set "RESTORE_SLOT=a"
-if "%RESTORE_PARTITION%"=="boot_b" set "RESTORE_SLOT=b"
-set RESTORE_SLOT
+adb shell getprop sys.boot_completed
+adb shell getprop ro.boot.slot_suffix
+adb shell "su -c id"
 ```
 
-系统能开机时，运行 `"%ADB%" -s "%SERIAL%" reboot bootloader`。若系统无法开机，先关机，按住**音量减**，再按住**电源键**，直到出现 Fastboot 界面。重复第 4 节的 Fastboot 检查，确认设备序列号、`redfin`、已解锁和 Bootloader 模式。记下当前活动槽位，用于决定恢复后怎样重启。 [Google 的 Pixel 5 Fastboot 按键说明](https://source.android.com/docs/setup/reference/fastboot-keys)
+如果手机只安装过本教程的 KernelSU，进入已恢复的槽位后，Manager 应显示未安装，上面的 `su` 命令应无法返回 UID 0。Manager APK 可在系统设置里另行卸载。
 
-输入记录里的分区名进行确认。命令会再次检查原厂镜像的 SHA-256，然后刷入记录中的分区。
-
-```bat
-set "CONFIRM="
-set "RESTORE_OK="
-if defined BOOTLOADER_OK if defined RESTORE_SLOT set /p "CONFIRM=Type %RESTORE_PARTITION% to restore stock boot: "
-```
-
-```bat
-if defined SERIAL if defined BOOTLOADER_OK if defined RESTORE_SLOT if "%CONFIRM%"=="%RESTORE_PARTITION%" (
-  (certutil -hashfile "%STOCK%" SHA256 | findstr /i /x /l /c:"%STOCK_SHA%") && "%FASTBOOT%" -s "%SERIAL%" flash "%RESTORE_PARTITION%" "%STOCK%" && set "RESTORE_OK=1"
-)
-if not defined RESTORE_OK echo Restore did not complete. Check device, partition, stock checksum and Fastboot output.
-```
-
-刷回显示 `OKAY` 后，如果当前活动槽就是刚恢复的槽，执行 `if defined RESTORE_OK "%FASTBOOT%" -s "%SERIAL%" reboot`。如果手机已自动切槽，只有在确认记录中的原槽仍是本教程的原厂固件，并且需要验证刚恢复的槽时，才将已恢复槽设为活动槽再重启。 [Android A/B 槽管理说明](https://source.android.com/docs/core/ota/ab/ab_implement)
-
-```bat
-if defined RESTORE_OK (
-  "%FASTBOOT%" -s "%SERIAL%" set_active "%RESTORE_SLOT%" && "%FASTBOOT%" -s "%SERIAL%" reboot
-)
-```
-
-进入系统后，确认开机完成、槽位符合预期，再打开 Manager。若手机只安装过本教程的 KernelSU，恢复原厂 boot 后 Manager 应显示未安装，`su -c id` 应无法返回 UID 0。Manager APK 可以在系统设置中另行卸载。
-
-```bat
-"%ADB%" -s "%SERIAL%" shell getprop sys.boot_completed
-"%ADB%" -s "%SERIAL%" shell getprop ro.boot.slot_suffix
-"%ADB%" -s "%SERIAL%" shell "su -c id"
-```
-
-原厂镜像丢失时，从 Google 工厂镜像页面获取 **Pixel 5 / `redfin` / `UP1A.231105.001.B2`** 工厂包。可在仓库根目录用下面的 CMD 命令提取并验证原厂 boot，再保存到本教程的 `candidate` 目录。启动故障优先恢复已记录的单个 boot 分区。 [Google Pixel 工厂镜像](https://developers.google.com/android/images)
+如果原厂文件丢失，从 Google 获取 Pixel 5 的 `UP1A.231105.001.B2` 工厂 ZIP。在仓库根目录执行下方命令提取并验证镜像，然后把生成的 `stock-boot.img` 复制回 `candidate`。如果刷入记录丢失，从终端日志里找回实际写入的分区，确认后再恢复。 [Google Pixel 工厂镜像](https://developers.google.com/android/images)
 
 ```bat
 python tools\factory.py --archive "C:\path\to\redfin-up1a.231105.001.b2-factory-4e5a2679.zip" --output-dir verified-stock
 ```
 
-如果刷入记录丢失，先从刷入时的终端日志找回实际写入的 `boot_a` 或 `boot_b`。只有确认分区、设备序列号和原槽固件后才继续恢复。
-
 ## 常见问题
 
-| 现象 | 检查办法 |
+| 现象 | 处理办法 |
 | --- | --- |
-| ADB 显示 `unauthorized` | 解锁屏幕，确认此电脑的 USB 调试授权，再运行 `"%ADB%" devices -l`。 |
-| Android 能识别，Fastboot 列表为空 | 打开 Windows 设备管理器检查 Google USB 驱动，或换一根数据线与电脑直连 USB 口。 |
-| 显示 `fastbootd` 或 `is-userspace: yes` | 用 `"%FASTBOOT%" -s "%SERIAL%" reboot bootloader` 进入 Bootloader Fastboot 后重查。 |
-| 临时启动时出现 `boot.img missing cmdline or OS version` | 项目真机记录中出现过这条提示。检查 Fastboot 是否报告 `OKAY`，以及 Android 是否实际开机、Manager 是否识别 `33314-5`。 |
-| 正式刷入后卡开机或回到 Fastboot | 按第 6 节恢复记录中的槽位。若临时启动阶段就异常，先回到原系统排查。 |
-| `uname -r` 与原厂相同 | 项目保留原厂内核 release 字符串以兼容 vendor 模块。请用 Manager 显示的 `33314-5` 与运行中的 KSU 配置确认。 |
+| `adb` 或 `fastboot` 显示找不到命令 | 确认已解压 Windows Platform-Tools，再从包含 `adb.exe` 和 `fastboot.exe` 的目录打开 CMD。 |
+| `adb devices` 显示 `unauthorized` | 解锁手机，允许 USB 调试，再运行 `adb devices`。 |
+| ADB 能识别，`fastboot devices` 没输出 | 检查 Windows 设备管理器中的 USB 接口，安装 Google USB 驱动，或换数据线直连电脑。 |
+| 显示 `fastbootd` 或 `is-userspace: yes` | 执行 `fastboot reboot bootloader`，再核对 `fastboot getvar is-userspace`。 |
+| 临时启动提示 `boot.img missing cmdline or OS version` | 检查 Fastboot 是否报告 `OKAY`、Android 是否正常开机，以及 Manager 是否识别 `33314-5`。 |
+| 正式刷入后无法开机 | 按第 6 节恢复记录中的槽位。 |
+| `uname -r` 与原厂相同 | 项目保留原厂内核 release 字符串以兼容 vendor 模块。用 Manager 的 `33314-5` 和运行中的 KSU 配置核对。 |
+
+[Google USB 驱动](https://developer.android.com/studio/run/win-usb)
