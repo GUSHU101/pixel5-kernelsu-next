@@ -2,7 +2,7 @@
 
 [English](README.md) · [正體中文](README.zh-TW.md)
 
-**[Pixel 5 刷入教程（Windows CMD）](docs/flashing.zh-CN.md)** · 包括核对固件、临时启动、正式刷入、Manager 验证和原厂 boot 恢复。
+**[Pixel 5 正式刷入（Windows CMD）](docs/flashing.zh-CN.md)** · 核对设备和槽位后直接刷入。
 
 通过 GitHub Actions 为 Pixel 5 构建、校验并打包 KernelSU Next 内核。
 
